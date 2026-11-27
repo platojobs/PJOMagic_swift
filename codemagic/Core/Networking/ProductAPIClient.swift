@@ -88,16 +88,20 @@ final class ProductAPIClient: ProductServicing {
     private let tokenStore: TokenStoring?
     private let catalogService: DeviceCatalogServicing
     private let decoder = JSONDecoder()
+    /// 回调投递队列：默认主线程；单测注入独立队列，避免回调与断言争主线程。
+    private let callbackQueue: DispatchQueue
 
     init(
         configuration: APIConfiguration,
         httpClient: HTTPClient = URLSessionHTTPClient(),
         tokenStore: TokenStoring? = nil,
-        catalogService: DeviceCatalogServicing? = nil
+        catalogService: DeviceCatalogServicing? = nil,
+        callbackQueue: DispatchQueue = .main
     ) {
         self.configuration = configuration
         self.httpClient = httpClient
         self.tokenStore = tokenStore
+        self.callbackQueue = callbackQueue
         self.catalogService = catalogService ?? DeviceCatalogClient(
             configuration: configuration,
             httpClient: httpClient
@@ -416,7 +420,7 @@ final class ProductAPIClient: ProductServicing {
             case .success(let response):
                 guard response.isSuccess else {
                     output = .failure(self.mapError(response))
-                    DispatchQueue.main.async { completion(output) }
+                    self.callbackQueue.async { completion(output) }
                     return
                 }
                 do {
@@ -427,7 +431,7 @@ final class ProductAPIClient: ProductServicing {
             case .failure(let error):
                 output = .failure(error)
             }
-            DispatchQueue.main.async { completion(output) }
+            callbackQueue.async { completion(output) }
         }
     }
 

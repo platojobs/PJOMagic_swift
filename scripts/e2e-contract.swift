@@ -912,25 +912,15 @@ private func run() -> Int32 {
     let macPath = androidMAC
     let ownDevice = client.request("GET", "my/devices/\(macPath)", token: tokenA)
     let ownDeviceObject = jsonObject(ownDevice.body) ?? [:]
-    // 兼容判定只看后端是否真的返回了字段：CI 仍 pin 后端 v0.25.0（响应里没有
-    // presence / lastSeenAt），此时显式 [SKIP] 并打印原因，让日志能看见这几条没跑，
-    // 而不是把「字段缺失」悄悄算成通过。字段存在时一律走硬断言，不做降级。
-    let hasPresenceField = ownDeviceObject["presence"] != nil || ownDeviceObject["lastSeenAt"] != nil
-    if hasPresenceField {
-        report.check(
-            ownDevice.status == 200
-                && text(ownDeviceObject, "presence") == "unknown"
-                && (ownDeviceObject["lastSeenAt"] == nil || ownDeviceObject["lastSeenAt"] is NSNull),
-            "本人按 MAC 查询返回 200，且 presence=unknown / lastSeenAt=null",
-            "status=\(ownDevice.status) presence=\(text(ownDeviceObject, "presence")) lastSeenAt=\(ownDeviceObject["lastSeenAt"] ?? "nil")"
-        )
-    } else {
-        report.check(ownDevice.status == 200, "本人按 MAC 查询返回 200", "status=\(ownDevice.status)")
-        report.skip(
-            "presence / lastSeenAt 断言",
-            "后端响应无 presence 字段（CI pin v0.25.0）；本项本轮未执行"
-        )
-    }
+    // CI 与本地统一 pin 后端 v0.26.0，presence / lastSeenAt 已是契约字段，
+    // 这里不再做「字段缺失就跳过」的兼容分支：缺字段直接算失败，避免覆盖被静默降级。
+    report.check(
+        ownDevice.status == 200
+            && text(ownDeviceObject, "presence") == "unknown"
+            && (ownDeviceObject["lastSeenAt"] == nil || ownDeviceObject["lastSeenAt"] is NSNull),
+        "本人按 MAC 查询返回 200，且 presence=unknown / lastSeenAt=null",
+        "status=\(ownDevice.status) presence=\(text(ownDeviceObject, "presence")) lastSeenAt=\(ownDeviceObject["lastSeenAt"] ?? "nil")"
+    )
     report.check(text(ownDeviceObject, "alias") == sharedAlias, "服务端仍保留较新 alias，未被旧版本覆盖", "alias=\(text(ownDeviceObject, "alias"))")
     report.check(text(ownDeviceObject, "group") == sharedGroup, "服务端仍保留较新 group", "group=\(text(ownDeviceObject, "group"))")
 
@@ -1041,27 +1031,15 @@ private func run() -> Int32 {
                 && text(change["payload"] as? [String: Any] ?? [:], "externalId") == iosExternalID
         }
         let deviceChangePayload = deviceChangeAfterReadings?["payload"] as? [String: Any] ?? [:]
-        if deviceChangePayload["presence"] != nil || deviceChangePayload["lastSeenAt"] != nil {
-            // 字段存在即硬断言，不做「存在即可」降级：取值必须与设备读接口逐字一致。
-            report.check(
-                myDeviceAfterReadings.status == 200
-                    && deviceChangeAfterReadings != nil
-                    && text(deviceChangePayload, "presence") == text(myDeviceAfterReadingsObject, "presence")
-                    && text(deviceChangePayload, "lastSeenAt") == text(myDeviceAfterReadingsObject, "lastSeenAt"),
-                "user_device payload 的 presence / lastSeenAt 与设备读接口一致",
-                "changes=\(text(deviceChangePayload, "presence"))/\(text(deviceChangePayload, "lastSeenAt")) myDevices=\(text(myDeviceAfterReadingsObject, "presence"))/\(text(myDeviceAfterReadingsObject, "lastSeenAt"))"
-            )
-        } else {
-            report.check(
-                myDeviceAfterReadings.status == 200 && deviceChangeAfterReadings != nil,
-                "user_device payload 存在（后端无 presence 字段，未断言取值）",
-                "status=\(myDeviceAfterReadings.status) payloadKeys=\(deviceChangePayload.count)"
-            )
-            report.skip(
-                "/sync/changes 的 presence / lastSeenAt 断言",
-                "后端响应无 presence 字段（CI pin v0.25.0）；本项本轮未执行"
-            )
-        }
+        // 字段存在即硬断言，不做「存在即可」降级：取值必须与设备读接口逐字一致。
+        report.check(
+            myDeviceAfterReadings.status == 200
+                && deviceChangeAfterReadings != nil
+                && text(deviceChangePayload, "presence") == text(myDeviceAfterReadingsObject, "presence")
+                && text(deviceChangePayload, "lastSeenAt") == text(myDeviceAfterReadingsObject, "lastSeenAt"),
+            "user_device payload 的 presence / lastSeenAt 与设备读接口一致",
+            "changes=\(text(deviceChangePayload, "presence"))/\(text(deviceChangePayload, "lastSeenAt")) myDevices=\(text(myDeviceAfterReadingsObject, "presence"))/\(text(myDeviceAfterReadingsObject, "lastSeenAt"))"
+        )
 
         let listResponse = client.request(
             "GET",

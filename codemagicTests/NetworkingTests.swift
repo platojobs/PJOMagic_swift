@@ -3,6 +3,9 @@ import XCTest
 
 final class NetworkingTests: XCTestCase {
     private let baseURL = URL(string: "http://127.0.0.1:8080")!
+    /// 回调投递到独立串行队列，不依赖主线程 run loop 在等待期间被泵动，
+    /// 避免「异步回调 vs 断言等待」争主线程导致偶发超时。
+    private let callbackQueue = DispatchQueue(label: "NetworkingTests.callback")
 
     private func waitForResult<T>(
         _ call: (@escaping (Result<T, AppError>) -> Void) -> Void,
@@ -127,7 +130,8 @@ final class NetworkingTests: XCTestCase {
         let client = makeCatalogStub()
         let api = ProductAPIClient(
             configuration: APIConfiguration(baseURL: baseURL),
-            httpClient: client
+            httpClient: client,
+            callbackQueue: callbackQueue
         )
 
         let result = waitForResult { api.fetchProducts(completion: $0) }
@@ -154,7 +158,8 @@ final class NetworkingTests: XCTestCase {
         let client = StubHTTPClient { _ in .failure(.server(statusCode: 500)) }
         let api = ProductAPIClient(
             configuration: APIConfiguration(baseURL: baseURL),
-            httpClient: client
+            httpClient: client,
+            callbackQueue: callbackQueue
         )
 
         let result = waitForResult { api.fetchProducts(completion: $0) }
@@ -169,7 +174,8 @@ final class NetworkingTests: XCTestCase {
         let client = StubHTTPClient { _ in .success(Data("not-json".utf8)) }
         let api = ProductAPIClient(
             configuration: APIConfiguration(baseURL: baseURL),
-            httpClient: client
+            httpClient: client,
+            callbackQueue: callbackQueue
         )
 
         let result = waitForResult { api.fetchProducts(completion: $0) }
@@ -186,7 +192,8 @@ final class NetworkingTests: XCTestCase {
         let client = makeCatalogStub()
         let api = ProductAPIClient(
             configuration: APIConfiguration(baseURL: baseURL),
-            httpClient: client
+            httpClient: client,
+            callbackQueue: callbackQueue
         )
 
         let result = waitForResult { api.fetchMarketItems(completion: $0) }
@@ -224,7 +231,8 @@ final class NetworkingTests: XCTestCase {
         let api = ProductAPIClient(
             configuration: APIConfiguration(baseURL: baseURL),
             httpClient: client,
-            tokenStore: tokenStore
+            tokenStore: tokenStore,
+            callbackQueue: callbackQueue
         )
 
         let result = waitForResult { api.fetchDeviceInfo(peripheralID: peripheralID, completion: $0) }
@@ -252,7 +260,8 @@ final class NetworkingTests: XCTestCase {
         let client = StubHTTPClient { _ in .failure(.network("不应发起请求")) }
         let api = ProductAPIClient(
             configuration: APIConfiguration(baseURL: baseURL),
-            httpClient: client
+            httpClient: client,
+            callbackQueue: callbackQueue
         )
 
         let result = waitForResult { api.fetchDeviceInfo(peripheralID: UUID(), completion: $0) }
@@ -311,7 +320,8 @@ final class NetworkingTests: XCTestCase {
         let api = ProductAPIClient(
             configuration: APIConfiguration(baseURL: baseURL),
             httpClient: client,
-            tokenStore: tokenStore
+            tokenStore: tokenStore,
+            callbackQueue: callbackQueue
         )
 
         let result = waitForResult { api.fetchDeviceInfo(peripheralID: UUID(), completion: $0) }
@@ -358,6 +368,27 @@ final class NetworkingTests: XCTestCase {
         XCTAssertNil(unknownObject["deviceType"], "未知型号不得写入空串或假值")
     }
 
+    /// 回调必须投递到注入的队列：单测不再依赖主线程 run loop 在等待期间被泵动。
+    func testCallbacksUseInjectedQueue() {
+        let stub = StubHTTPClient { _ in .success(Data(#"{"changes":[],"nextCursor":0,"hasMore":false}"#.utf8)) }
+        let queueKey = DispatchSpecificKey<String>()
+        callbackQueue.setSpecific(key: queueKey, value: "callback")
+        let api = SyncAPIClient(
+            configuration: APIConfiguration(baseURL: baseURL),
+            httpClient: stub,
+            callbackQueue: callbackQueue
+        )
+
+        let expectation = expectation(description: "completion")
+        var deliveredOnQueue = false
+        api.fetchChanges(cursor: 0, limit: 10, token: "token") { _ in
+            deliveredOnQueue = DispatchQueue.getSpecific(key: queueKey) == "callback"
+            expectation.fulfill()
+        }
+        wait(for: [expectation], timeout: 3)
+        XCTAssertTrue(deliveredOnQueue, "回调未投递到注入队列")
+    }
+
     func testErrorCodesAreStable() {
         XCTAssertEqual(AppError.network("").code, "NET-001")
         XCTAssertEqual(AppError.configuration("").code, "NET-004")
@@ -378,7 +409,8 @@ final class NetworkingTests: XCTestCase {
         })
         let client = SyncAPIClient(
             configuration: APIConfiguration(baseURL: baseURL),
-            httpClient: stub
+            httpClient: stub,
+            callbackQueue: callbackQueue
         )
         _ = waitForResult {
             client.fetchChanges(cursor: 3, limit: 9_000, token: "token", completion: $0)
@@ -397,7 +429,8 @@ final class NetworkingTests: XCTestCase {
         let client = ReadingsAPIClient(
             configuration: APIConfiguration(baseURL: baseURL),
             httpClient: stub,
-            tokenStore: tokenStore
+            tokenStore: tokenStore,
+            callbackQueue: callbackQueue
         )
         _ = waitForResult {
             client.fetchReadings(

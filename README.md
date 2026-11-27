@@ -13,18 +13,18 @@
 
 | 项 | 结果 |
 | --- | --- |
-| 版本 | **v0.31.13**（`MARKETING_VERSION 0.31.13`，`CURRENT_PROJECT_VERSION 54`，tag `v0.31.13`） |
-| 本版主题 | 连接后读到非法值统一按读取失败处理：有历史值则保留并标刷新失败，无历史值显示「读取失败，暂无读数」 |
+| 版本 | **v0.31.14**（`MARKETING_VERSION 0.31.14`，`CURRENT_PROJECT_VERSION 55`，tag `v0.31.14`） |
+| 本版主题 | 修掉 `NetworkingTests` 主线程回调竞态导致的偶发超时；e2e 后端版本 pin 收敛到 `scripts/pjgoiot-version`，CI 强制切到 v0.26.0 并删除 `presence` / `lastSeenAt` 的 `[SKIP]` 分支 |
 | 五模块 | 首页 / 智能 / 产品 / 市场 / 我的；设备管理并入首页，规则与场景集中在「智能」 |
 | 核心能力 | BLE 扫描 / 连接 / 四特征读数采集、服务端类型目录、1h–30d 图表、家庭与房间、同步与推送注册、中英双语与动态字体 |
-| 单元测试 | **523 个用例，0 失败**（Xcode 27.2 / iPhone 17 模拟器，`** TEST SUCCEEDED **`；v0.31.13 扩为 2 个非法值处理用例） |
-| e2e | **460 通过 / 0 跳过 / 0 失败**（本地 `PJGoIoT` v0.26.0，fixture）；CI pin v0.25.0 时 presence 相关 2 项显式 `[SKIP]` |
+| 单元测试 | **524 个用例，0 失败**（Xcode 27.2 / iPhone 17 模拟器，`** TEST SUCCEEDED **`；新增「回调使用注入队列」回归用例） |
+| e2e | **460 通过 / 0 跳过 / 0 失败**（本地与 CI 均为 `PJGoIoT` v0.26.0，fixture） |
 | 模拟器构建 | `** BUILD SUCCEEDED **` |
 | CI | [main run 43395819663](https://github.com/platojobs/codemagic/actions/runs/43395819663) / [tag run 43395833142](https://github.com/platojobs/codemagic/actions/runs/43395833142)，均 success（tag 首轮因既有网络桩用例超时重跑后通过） |
 | 真机 / 签名 | **未验证**：无真机、无 Apple 开发者账号；BLE、后台任务、APNs 需真机自测 |
 | 上架 | **未上架**：材料已备，无 App Store Connect 上传与审核记录 |
 
-> **CI 覆盖边界**：`.github/workflows/ios.yml` 仍 pin `PJGoIoT` **v0.25.0**，`presence` / `lastSeenAt` 是 v0.26.0 字段。CI 的 460 项 e2e 不包含这两个字段的取值断言（显式 `[SKIP]` 并打印原因）。本地 v0.26.0 的 `e2e-contract` 与真 Postgres 的 `e2e-postgres` 已覆盖。不要把 CI 全绿误认为新字段已覆盖。
+> **CI 后端版本**：唯一 pin 在 [`scripts/pjgoiot-version`](scripts/pjgoiot-version)（当前 `v0.26.0`）。`.github/workflows/ios.yml` 里仍写 `ref: v0.25.0`，只作 bootstrap 检出——当前推送凭证缺 `workflow` scope，无法直接改 workflow；`scripts/e2e-contract.sh` 在 CI 读取版本文件，版本不一致时 `git fetch` + `checkout` 到 pin，仍不一致直接失败。`presence` / `lastSeenAt` 已是硬断言，响应缺字段会失败而不是 `[SKIP]`。本地后端与 pin 不一致只告警、不自动切换，避免破坏开发工作区。
 
 ## 界面截图
 
@@ -155,4 +155,4 @@ e2e 默认端口 8080，被占用回退 18080，也可 `E2E_PORT=18080`；后端
 | [docs/app-privacy.md](docs/app-privacy.md) | `PrivacyInfo.xcprivacy` 与代码位置逐项对照，含必需理由 API |
 | [codemagic/Resources/PrivacyInfo.xcprivacy](codemagic/Resources/PrivacyInfo.xcprivacy) | 实际打包进 App 的隐私清单 |
 
-当前版本 `v0.31.13`（build 54），未上传 App Store Connect、无审核记录。
+当前版本 `v0.31.14`（build 55），未上传 App Store Connect、无审核记录。

@@ -32,10 +32,17 @@ final class SyncAPIClient: SyncAPIServicing {
     private let httpClient: HTTPClient
     private let decoder = JSONDecoder()
     private let encoder = JSONEncoder()
+    /// 回调投递队列：默认主线程；单测注入独立队列，避免回调与断言争主线程。
+    private let callbackQueue: DispatchQueue
 
-    init(configuration: APIConfiguration, httpClient: HTTPClient = URLSessionHTTPClient()) {
+    init(
+        configuration: APIConfiguration,
+        httpClient: HTTPClient = URLSessionHTTPClient(),
+        callbackQueue: DispatchQueue = .main
+    ) {
         self.configuration = configuration
         self.httpClient = httpClient
+        self.callbackQueue = callbackQueue
     }
 
     // MARK: - Auth
@@ -197,7 +204,7 @@ final class SyncAPIClient: SyncAPIServicing {
     }
 
     private func deliver<T>(_ result: Result<T, AppError>, _ completion: @escaping (Result<T, AppError>) -> Void) {
-        DispatchQueue.main.async { completion(result) }
+        callbackQueue.async { completion(result) }
     }
 
     private func mapError(_ response: HTTPResponse) -> AppError {

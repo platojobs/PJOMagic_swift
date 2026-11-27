@@ -22,6 +22,8 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 PJGOIOT_DIR="${PJGOIOT_DIR:-$ROOT_DIR/../PJGoIoT}"
+# 后端版本唯一真源。workflow 只负责 bootstrap 检出，实际版本以本文件为准。
+PJGOIOT_VERSION_FILE="$SCRIPT_DIR/pjgoiot-version"
 BUILD_DIR="$ROOT_DIR/.build/e2e"
 SERVER_LOG="$BUILD_DIR/pjgoiot-server.log"
 SERVER_BIN="$BUILD_DIR/pjgoiot-api"
@@ -57,6 +59,36 @@ command -v swiftc >/dev/null 2>&1 || fail "未找到 swiftc，无法编译联调
 command -v curl >/dev/null 2>&1 || fail "未找到 curl，无法做健康检查"
 [ -d "$PJGOIOT_DIR" ] || fail "后端目录不存在：$PJGOIOT_DIR"
 [ -f "$PJGOIOT_DIR/cmd/api/main.go" ] || fail "未找到 $PJGOIOT_DIR/cmd/api/main.go"
+
+PINNED_VERSION="$(tr -d '[:space:]' < "$PJGOIOT_VERSION_FILE" 2>/dev/null || true)"
+[ -n "$PINNED_VERSION" ] || fail "未读到后端版本 pin：$PJGOIOT_VERSION_FILE"
+
+backend_version() {
+    git -C "$PJGOIOT_DIR" describe --tags --exact-match 2>/dev/null || true
+}
+
+# CI 里 workflow 只做 bootstrap 检出（当前凭证缺 workflow scope，无法直接改 pin），
+# 实际版本以 scripts/pjgoiot-version 为准：不一致时拉取并切到该 tag。
+ACTUAL_VERSION="$(backend_version)"
+if [ -n "$EXTERNAL_BASE_URL" ]; then
+    echo "[e2e] 外部后端复用：运行中服务版本无法校验（pin ${PINNED_VERSION}）"
+elif [ "$ACTUAL_VERSION" != "$PINNED_VERSION" ] && [ "${GITHUB_ACTIONS:-}" = "true" ]; then
+    echo "[e2e] 后端为 ${ACTUAL_VERSION:-未知}，按 pin 切换到 ${PINNED_VERSION}…"
+    git -C "$PJGOIOT_DIR" fetch --depth 1 origin \
+        "refs/tags/${PINNED_VERSION}:refs/tags/${PINNED_VERSION}" >/dev/null 2>&1 \
+        || fail "拉取 PJGoIoT ${PINNED_VERSION} 失败"
+    git -C "$PJGOIOT_DIR" checkout --detach "$PINNED_VERSION" >/dev/null 2>&1 \
+        || fail "切换 PJGoIoT 到 ${PINNED_VERSION} 失败"
+    ACTUAL_VERSION="$(backend_version)"
+fi
+
+if [ -z "$EXTERNAL_BASE_URL" ] && [ "$ACTUAL_VERSION" != "$PINNED_VERSION" ]; then
+    if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
+        fail "CI 后端版本 ${ACTUAL_VERSION:-未知} 与 pin ${PINNED_VERSION} 不一致"
+    fi
+    echo "[e2e] 警告：本地后端 ${ACTUAL_VERSION:-未知} 与 pin ${PINNED_VERSION} 不一致，按当前目录继续（CI 会强制 pin）"
+fi
+echo "[e2e] 后端版本：${ACTUAL_VERSION:-未知}（pin ${PINNED_VERSION}）"
 
 mkdir -p "$BUILD_DIR"
 
@@ -134,6 +166,7 @@ RUNNER_EXIT=$?
 
 echo
 echo "=== e2e-contract 摘要 ==="
+echo "后端 pin：${PINNED_VERSION}（scripts/pjgoiot-version）"
 if [ -n "$EXTERNAL_BASE_URL" ]; then
     echo "后端：外部复用 $BASE_URL"
 else
