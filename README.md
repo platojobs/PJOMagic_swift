@@ -13,11 +13,11 @@
 
 | 项 | 结果 |
 | --- | --- |
-| 版本 | **v0.31.14**（`MARKETING_VERSION 0.31.14`，`CURRENT_PROJECT_VERSION 55`，tag `v0.31.14`） |
-| 本版主题 | 修掉 `NetworkingTests` 主线程回调竞态导致的偶发超时；e2e 后端版本 pin 收敛到 `scripts/pjgoiot-version`，CI 强制切到 v0.26.0 并删除 `presence` / `lastSeenAt` 的 `[SKIP]` 分支 |
+| 版本 | **v0.31.15**（`MARKETING_VERSION 0.31.15`，`CURRENT_PROJECT_VERSION 56`，tag `v0.31.15`） |
+| 本版主题 | 本地规则支持编辑：点按规则行打开预填表单，阈值 / 指标 / 连续条数 / 生效设备可改，保存沿用原规则 id、创建时间与启停状态 |
 | 五模块 | 首页 / 智能 / 产品 / 市场 / 我的；设备管理并入首页，规则与场景集中在「智能」 |
 | 核心能力 | BLE 扫描 / 连接 / 四特征读数采集、服务端类型目录、1h–30d 图表、家庭与房间、同步与推送注册、中英双语与动态字体 |
-| 单元测试 | **524 个用例，0 失败**（Xcode 27.2 / iPhone 17 模拟器，`** TEST SUCCEEDED **`；新增「回调使用注入队列」回归用例） |
+| 单元测试 | **528 个用例，0 失败**（Xcode 27.2 / iPhone 17 模拟器，`** TEST SUCCEEDED **`；新增 4 个规则编辑用例） |
 | e2e | **460 通过 / 0 跳过 / 0 失败**（本地与 CI 均为 `PJGoIoT` v0.26.0，fixture） |
 | 模拟器构建 | `** BUILD SUCCEEDED **` |
 | CI | [main run 45960125057](https://github.com/platojobs/codemagic/actions/runs/45960125057) / [tag run 45960136680](https://github.com/platojobs/codemagic/actions/runs/45960136680)，均 success；CI e2e 实际后端 v0.26.0，presence 硬断言通过 |
@@ -36,7 +36,7 @@
 | 产品 | [products.png](docs/screenshots/products.png) | [详情](docs/screenshots/product-detail.png) |
 | 市场 | [market.png](docs/screenshots/market.png) | — |
 | 我的 | [profile.png](docs/screenshots/profile.png) | [账号与数据](docs/screenshots/account-data.png) · [会话](docs/screenshots/sessions.png) |
-| 智能 | [scenes.png](docs/screenshots/scenes.png) | [AX](docs/screenshots/scenes-ax.png) · [场景详情](docs/screenshots/scene-detail.png) |
+| 智能 | [scenes.png](docs/screenshots/scenes.png) | [AX](docs/screenshots/scenes-ax.png) · [场景详情](docs/screenshots/scene-detail.png) · [规则编辑](docs/screenshots/rule-editor.png) |
 | 房间 | [rooms.png](docs/screenshots/rooms.png) | [详情](docs/screenshots/room-detail.png) · [AX5](docs/screenshots/room-detail-ax5.png) · [iPad](docs/screenshots/room-detail-ipad.png) |
 | 家庭 | [households.png](docs/screenshots/households.png) | [成员只读](docs/screenshots/households-list.png) |
 | 反馈 | [列表](docs/screenshots/feedback-list.png) | [详情](docs/screenshots/feedback-detail.png) |
@@ -57,7 +57,7 @@
 
 ### 智能
 
-- 本地规则：断开、RSSI 低于阈值、指标阈值；可绑定单台设备或全部设备，启停 / 删除持久化。
+- 本地规则：断开、RSSI 低于阈值、指标阈值；可绑定单台设备或全部设备，新增 / 编辑 / 启停 / 删除均持久化。编辑沿用原规则 id、创建时间与启停状态，目标设备已删除时保留原绑定而不是静默改成全部设备。
 - 指标阈值：指标 + 比较符 + 阈值 + 连续 N 条（1–5，默认 1），判定接在读数落库之后；恢复只在确实发过通知后补一条。
 - 推荐规则只按设备真实出现过的指标生成，不列出没有的指标。
 - 阈值告警通知：首次命中请求授权，1 / 5 / 30 分钟节流（默认 5），点击通知进详情。
@@ -155,4 +155,4 @@ e2e 默认端口 8080，被占用回退 18080，也可 `E2E_PORT=18080`；后端
 | [docs/app-privacy.md](docs/app-privacy.md) | `PrivacyInfo.xcprivacy` 与代码位置逐项对照，含必需理由 API |
 | [codemagic/Resources/PrivacyInfo.xcprivacy](codemagic/Resources/PrivacyInfo.xcprivacy) | 实际打包进 App 的隐私清单 |
 
-当前版本 `v0.31.14`（build 55），未上传 App Store Connect、无审核记录。
+当前版本 `v0.31.15`（build 56），未上传 App Store Connect、无审核记录。

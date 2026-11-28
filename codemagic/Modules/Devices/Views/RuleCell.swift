@@ -30,6 +30,7 @@ final class RuleCell: UITableViewCell {
         descriptionLabel.text = "\(rule.triggerDescription) · \(targetName)"
         toggle.isOn = rule.isEnabled
         toggle.accessibilityLabel = L10n.f("rule.cell.toggle", String(describing: rule.name))
+        nameLabel.accessibilityHint = L10n.t("rule.cell.editHint")
     }
 
     @objc private func handleToggle() {

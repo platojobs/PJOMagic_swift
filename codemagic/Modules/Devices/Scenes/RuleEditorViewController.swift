@@ -1,13 +1,14 @@
 import UIKit
 
-/// 新增本地规则的表单：名称、触发条件（断开 / 信号 / 读数阈值）、阈值、连续条数与生效设备，纯代码构建。
+/// 本地规则表单：新增或编辑。编辑时预填原规则，保存沿用原 id / 创建时间 / 启停状态。
 final class RuleEditorViewController: UIViewController {
     // MARK: - Input
 
     private let deviceOptions: [(id: UUID?, name: String)]
+    private let editingRule: DeviceRule?
     private let onSave: (DeviceRule) -> Void
 
-    private var selectedDeviceIndex = 0
+    private var selectedDeviceID: UUID?
     private var selectedTrigger: RuleTrigger = .disconnect
     private var selectedMetric: ReadingMetric = .temperature
     private var selectedComparison: RuleComparison = .greaterOrEqual
@@ -48,7 +49,12 @@ final class RuleEditorViewController: UIViewController {
 
     // MARK: - Init
 
-    init(deviceOptions: [(id: UUID?, name: String)], onSave: @escaping (DeviceRule) -> Void) {
+    init(
+        rule: DeviceRule? = nil,
+        deviceOptions: [(id: UUID?, name: String)],
+        onSave: @escaping (DeviceRule) -> Void
+    ) {
+        self.editingRule = rule
         self.deviceOptions = deviceOptions
         self.onSave = onSave
         super.init(nibName: nil, bundle: nil)
@@ -63,13 +69,38 @@ final class RuleEditorViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = L10n.t("rule.editor.newRule")
+        title = editingRule == nil ? L10n.t("rule.editor.newRule") : L10n.t("rule.editor.editRule")
         view.backgroundColor = AppTheme.Palette.background
         configureNavigationItems()
         configureLayout()
         configureThresholdSection()
         configureReadingSection()
+        applyEditingRuleIfNeeded()
         updateThresholdVisibility()
+    }
+
+    /// 编辑模式：把原规则写回各控件，保证「打开即所见，保存不丢字段」。
+    private func applyEditingRuleIfNeeded() {
+        guard let rule = editingRule else { return }
+
+        nameField.text = rule.name
+        selectedTrigger = rule.trigger
+        triggerControl.selectedSegmentIndex = Self.triggerIndex(for: rule.trigger)
+        thresholdSlider.value = Float(rule.threshold)
+        updateThresholdLabel()
+
+        selectedMetric = rule.metric ?? .temperature
+        updateMetricButtonTitle()
+        updateReadingUnit()
+        selectedComparison = rule.comparison
+        comparisonControl.selectedSegmentIndex = RuleComparison.allCases.firstIndex(of: rule.comparison) ?? 0
+        readingThresholdField.text = Self.formatThreshold(rule.readingThreshold)
+        consecutive = rule.consecutive
+        consecutiveStepper.value = Double(rule.consecutive)
+        updateConsecutiveLabel()
+
+        selectedDeviceID = rule.deviceID
+        updateTargetButtonTitle()
     }
 
     // MARK: - Layout
@@ -191,7 +222,7 @@ final class RuleEditorViewController: UIViewController {
         titleLabel.text = L10n.t("rule.editor.rssiThreshold")
 
         thresholdSlider.minimumValue = -100
-        thresholdSlider.maximumValue = -30
+        thresholdSlider.maximumValue = -20
         thresholdSlider.value = -80
         thresholdSlider.addTarget(self, action: #selector(handleThresholdChange), for: .valueChanged)
         updateThresholdLabel()
@@ -331,10 +362,11 @@ final class RuleEditorViewController: UIViewController {
 
     @objc private func handleTargetSelection() {
         let sheet = UIAlertController(title: L10n.t("rule.editor.selectTarget"), message: nil, preferredStyle: .actionSheet)
-        for (index, option) in deviceOptions.enumerated() {
+        for option in deviceOptions {
+            let title = option.id == selectedDeviceID ? "✓ \(option.name)" : option.name
             sheet.addAction(
-                UIAlertAction(title: option.name, style: .default) { [weak self] _ in
-                    self?.selectedDeviceIndex = index
+                UIAlertAction(title: title, style: .default) { [weak self] _ in
+                    self?.selectedDeviceID = option.id
                     self?.updateTargetButtonTitle()
                 }
             )
@@ -348,8 +380,18 @@ final class RuleEditorViewController: UIViewController {
     }
 
     private func updateTargetButtonTitle() {
+        let name: String
+        if let selectedDeviceID,
+           let option = deviceOptions.first(where: { $0.id == selectedDeviceID }) {
+            name = option.name
+        } else if selectedDeviceID != nil {
+            // 目标设备已被删除：保留原 deviceID，不静默改成「全部设备」。
+            name = L10n.t("common.deviceDeleted")
+        } else {
+            name = deviceOptions.first?.name ?? L10n.t("rule.editor.allDevices")
+        }
         var configuration = targetButton.configuration
-        configuration?.title = deviceOptions[selectedDeviceIndex].name
+        configuration?.title = name
         targetButton.configuration = configuration
     }
 
@@ -381,6 +423,7 @@ final class RuleEditorViewController: UIViewController {
         }
 
         let rule = DeviceRule(
+            id: editingRule?.id ?? UUID(),
             name: resolvedName,
             trigger: selectedTrigger,
             threshold: Int(thresholdSlider.value.rounded()),
@@ -388,11 +431,31 @@ final class RuleEditorViewController: UIViewController {
             comparison: selectedComparison,
             readingThreshold: readingValue,
             consecutive: consecutive,
-            deviceID: deviceOptions[selectedDeviceIndex].id,
-            isEnabled: true
+            deviceID: selectedDeviceID,
+            // 编辑不改变启停状态；新增默认启用。
+            isEnabled: editingRule?.isEnabled ?? true,
+            createdAt: editingRule?.createdAt ?? Date(),
+            updatedAt: Date(),
+            deletedAt: editingRule?.deletedAt,
+            syncState: .pending
         )
         onSave(rule)
         dismiss(animated: true)
+    }
+
+    // MARK: - Helpers
+
+    private static func triggerIndex(for trigger: RuleTrigger) -> Int {
+        switch trigger {
+        case .disconnect: return 0
+        case .rssiBelowThreshold: return 1
+        case .readingThreshold: return 2
+        }
+    }
+
+    /// 阈值输入框回填：整数不带 `.0`，小数保留原值。
+    private static func formatThreshold(_ value: Double) -> String {
+        value == value.rounded() ? String(Int(value)) : String(value)
     }
 
     private func presentInvalidThreshold() {
@@ -406,4 +469,20 @@ final class RuleEditorViewController: UIViewController {
         })
         present(alert, animated: true)
     }
+}
+
+// MARK: - 测试访问
+
+extension RuleEditorViewController {
+    var nameForTesting: String { nameField.text ?? "" }
+    var triggerForTesting: RuleTrigger { selectedTrigger }
+    var triggerIndexForTesting: Int { triggerControl.selectedSegmentIndex }
+    var thresholdForTesting: Int { Int(thresholdSlider.value.rounded()) }
+    var metricForTesting: ReadingMetric { selectedMetric }
+    var comparisonForTesting: RuleComparison { selectedComparison }
+    var readingThresholdTextForTesting: String { readingThresholdField.text ?? "" }
+    var consecutiveForTesting: Int { consecutive }
+    var selectedDeviceIDForTesting: UUID? { selectedDeviceID }
+    var targetTitleForTesting: String { targetButton.configuration?.title ?? "" }
+    func saveForTesting() { handleSave() }
 }

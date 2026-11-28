@@ -539,6 +539,7 @@
 "room.saveFailedTitle" = "Could not save room";
 "room.title" = "Room";
 "room.unassigned" = "Unassigned";
+"rule.cell.editHint" = "Double-tap to edit the rule";
 "rule.cell.toggle" = "Enable rule %@";
 "rule.description.consecutive" = "%@; alerts after %@ consecutive readings";
 "rule.description.disconnect" = "Recorded when the device disappears from scan results";
@@ -558,6 +559,7 @@
 "rule.editor.name" = "Rule name";
 "rule.editor.namePlaceholder" = "e.g. Disconnect alert";
 "rule.editor.newRule" = "New rule";
+"rule.editor.editRule" = "Edit rule";
 "rule.editor.rssiThreshold" = "RSSI threshold (dBm)";
 "rule.editor.selectTarget" = "Select target device";
 "rule.editor.signalName" = "Signal strength alert";
@@ -663,6 +665,7 @@
 "signal.tier.veryWeak" = "Very weak signal";
 "smart.allDevices" = "All devices";
 "smart.deleteNote" = "Deletion affects local data only.";
+"smart.deleteRuleAction" = "Delete rule";
 "smart.deleteRuleTitle" = "Delete rule “%@”?";
 "smart.deleteScenarioAction" = "Delete scenario";
 "smart.deleteScenarioFailed" = "Failed to delete the scenario: %@";

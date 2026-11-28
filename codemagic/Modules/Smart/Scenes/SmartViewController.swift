@@ -181,13 +181,19 @@ final class SmartViewController: UIViewController {
     @objc private func addTapped() {
         switch mode {
         case .automation:
-            let editor = RuleEditorViewController(deviceOptions: viewModel.deviceOptionsForRule) { [weak self] rule in
-                self?.viewModel.addRule(rule)
-            }
-            present(UINavigationController(rootViewController: editor), animated: true)
+            presentRuleEditor(nil)
         case .scenario:
             presentSceneChooser()
         }
+    }
+
+    /// 新增或编辑本地规则：同一表单，编辑时预填并沿用原规则身份。
+    private func presentRuleEditor(_ rule: DeviceRule?) {
+        let editor = RuleEditorViewController(rule: rule, deviceOptions: viewModel.deviceOptionsForRule) {
+            [weak self] rule in
+            self?.viewModel.addRule(rule)
+        }
+        present(UINavigationController(rootViewController: editor), animated: true)
     }
 
     /// 场景模式的新增入口：推荐新建服务端场景，同时保留「仅本机」兼容旧用法。
@@ -416,6 +422,8 @@ extension SmartViewController: UITableViewDelegate {
         switch sections[indexPath.section].rows[indexPath.row] {
         case .recommended:
             presentRecommendedRules()
+        case .rule(let rule):
+            presentRuleEditor(rule)
         case .scenario(let scenario):
             presentScenarioEditor(scenario)
         case .scene(let scene):
@@ -461,6 +469,23 @@ extension SmartViewController: UITableViewDelegate {
         point: CGPoint
     ) -> UIContextMenuConfiguration? {
         switch sections[indexPath.section].rows[indexPath.row] {
+        case .rule(let rule):
+            return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
+                let edit = UIAction(
+                    title: L10n.t("common.edit"),
+                    image: UIImage(systemName: SymbolName.edit)
+                ) { _ in
+                    self?.presentRuleEditor(rule)
+                }
+                let delete = UIAction(
+                    title: L10n.t("smart.deleteRuleAction"),
+                    image: UIImage(systemName: SymbolName.delete),
+                    attributes: .destructive
+                ) { _ in
+                    self?.confirmDeleteRule(rule)
+                }
+                return UIMenu(children: [edit, delete])
+            }
         case .scenario(let scenario):
             return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
                 let edit = UIAction(title: L10n.t("scenario.editor.editTitle"), image: UIImage(systemName: SymbolName.edit)) { _ in
