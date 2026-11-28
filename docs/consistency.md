@@ -36,6 +36,7 @@ Base URL 由构建配置注入，不写死在源码：iOS 为 `Info.plist` 的 `
 | 读数 | `GET /my/devices/{platform}/{externalId}/readings`、`.../readings/summary`、`.../readings/series`、`.../readings/metrics` |
 | 家庭 / 成员 / 房间 | `/households`、`/households/{id}/members`、`/households/{id}/rooms`、`PUT /households/{id}/rooms/order` |
 | 设备归属 | `PATCH /my/devices/{platform}/{externalId}`（`alias` / `roomId` / `householdId` 三态） |
+| 设备解绑 | `DELETE /my/devices/{platform}/{externalId}`（204 与 404 均视为已不存在） |
 | 场景 | `/scenes`（五字段 LWW，`DELETE` 软删） |
 | 推送令牌 | `POST /push/devices`、`DELETE /push/devices/{deviceId}` |
 | 反馈 | `POST /feedback`、`GET /feedback/mine`、`GET /feedback/{id}`、`PATCH /feedback/{id}` |
@@ -68,6 +69,7 @@ Base URL 由构建配置注入，不写死在源码：iOS 为 `Info.plist` 的 `
 - 设备详情网络失败但有缓存：降级显示缓存并标注缓存时间与错误码，不白屏；云端 `deviceType = null` 显示「型号未知」，别名 / 分组 / 最近出现照常展示。
 - 有本地读数但云端失败：按同一 UTC 网格展示本地图表与汇总，标注「离线：本地数据」；30 天区间标注「离线：仅本地 7 天数据」。
 - 家庭 / 房间无写权限：入口禁用 + 页脚说明；失败用 toast 展示可读文案，不展示 `FORBIDDEN` 码、不整页报错。
+- 解绑请求离线或失败：设备卡片保留并标注「待解绑 / 联网后自动重试」，不静默消失；长按可手动重试。
 - 本地数据库不可用：回退内存库，应用仍可打开。
 
 ## 6. 权限
@@ -85,7 +87,9 @@ iOS 使用 SQLite3（WAL / FULLMUTEX），业务表统一保留 `id`（UUID）�
 - 首次同步匿名登录，token 只存 Keychain；`expiresAt` 与游标存 UserDefaults。
 - 增量拉取 `limit=200`（服务端上限 500），`hasMore` 继续，单次最多 10 页；本地无则插入，本地已同步则云端覆盖，未上传且云端更新则云端获胜并提示「另一台设备改过这条」。
 - 批量推送每批设备 ≤100、读数 ≤200，幂等键由批次内容派生，重试复用同一键；成功标记 `synced`，失败保留 `pending`。
-- 删除为软删 + `pendingDelete`，推送 `deleted: true`；拉取到删除写 tombstone。
+- 删除走真实 `DELETE`：本地先记 `pendingDelete` 并保留可见，服务端 204 / 404 后才写 tombstone 隐藏；离线或失败由下一次同步重试，不通过 push tombstone 假装删除。
+- 拉取按最后一条 `op` 决定本地行是否存在：`op=delete` 写 tombstone；删除后 `updatedAt` 严格更新的 upsert 才视为重新添加并复用原行，旧 `updatedAt` 的 upsert 不能靠字段差异复活。
+- 账号导出保留带 `deletedAt` 的记录，由服务端负责；本地 tombstone 只用于避免重复创建。
 - 前台节流 120 秒自动同步，后台用 `BGAppRefreshTask`（最早 15 分钟），手动同步不受节流限制。
 - 可重试失败按指数退避（30s 起、上限 300s）；410 不进该退避。
 

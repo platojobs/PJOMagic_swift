@@ -157,11 +157,8 @@ final class DevicesViewModel {
 
     func deleteDevice(id: UUID) {
         do {
-            try savedDeviceStore.softDelete(id: id)
-            // 目标为该设备的规则同步删除，避免留下悬空规则。
-            for rule in rules where rule.deviceID == id {
-                try ruleStore.softDelete(id: rule.id)
-            }
+            // 与首页统一：只标记待解绑，服务端 DELETE 成功后才隐藏；规则保留到解绑确认。
+            try savedDeviceStore.markPendingUnbind(id: id)
             reload()
         } catch {
             lastError = .database(L10n.f("devices.deleteFailed", String(describing: error)))

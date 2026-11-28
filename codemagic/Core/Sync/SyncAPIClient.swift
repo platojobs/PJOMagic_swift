@@ -17,6 +17,13 @@ protocol SyncAPIServicing {
         readings: [PushReading],
         completion: @escaping (Result<PushResult, AppError>) -> Void
     )
+    /// 服务端解绑（契约 0.22.0）：204 与 404 都表示「已不存在」，按成功处理。
+    func deleteDevice(
+        platform: String,
+        externalID: String,
+        token: String,
+        completion: @escaping (Result<Void, AppError>) -> Void
+    )
     func fetchDeviceType(
         _ type: String,
         completion: @escaping (Result<DeviceTypeInfo, AppError>) -> Void
@@ -150,6 +157,35 @@ final class SyncAPIClient: SyncAPIServicing {
                     self.deliver(.success(decoded.withIdempotentReplay(replayed)), completion)
                 } catch {
                     self.deliver(.failure(.decoding(error.localizedDescription)), completion)
+                }
+            case .failure(let error):
+                self.deliver(.failure(error), completion)
+            }
+        }
+    }
+
+    func deleteDevice(
+        platform: String,
+        externalID: String,
+        token: String,
+        completion: @escaping (Result<Void, AppError>) -> Void
+    ) {
+        let encodedPlatform = platform.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? platform
+        let encodedExternalID = externalID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? externalID
+        let request = HTTPRequest(
+            url: endpoint("api/v1/my/devices/\(encodedPlatform)/\(encodedExternalID)"),
+            method: "DELETE",
+            headers: authorization(token)
+        )
+        httpClient.send(request) { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .success(let response):
+                // 204 = 已删除；404 = 早已不存在。两者都收敛为成功，不把 404 弹给用户。
+                if response.isSuccess || response.statusCode == 404 {
+                    self.deliver(.success(()), completion)
+                } else {
+                    self.deliver(.failure(self.mapError(response)), completion)
                 }
             case .failure(let error):
                 self.deliver(.failure(error), completion)
@@ -291,6 +327,15 @@ final class UnavailableSyncAPI: SyncAPIServicing {
         devices: [PushDevice],
         readings: [PushReading],
         completion: @escaping (Result<PushResult, AppError>) -> Void
+    ) {
+        completion(.failure(error))
+    }
+
+    func deleteDevice(
+        platform: String,
+        externalID: String,
+        token: String,
+        completion: @escaping (Result<Void, AppError>) -> Void
     ) {
         completion(.failure(error))
     }

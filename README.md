@@ -13,18 +13,18 @@
 
 | 项 | 结果 |
 | --- | --- |
-| 版本 | **v0.31.15**（`MARKETING_VERSION 0.31.15`，`CURRENT_PROJECT_VERSION 56`，tag `v0.31.15`） |
-| 本版主题 | 本地规则支持编辑：点按规则行打开预填表单，阈值 / 指标 / 连续条数 / 生效设备可改，保存沿用原规则 id、创建时间与启停状态 |
+| 版本 | **v0.31.16**（`MARKETING_VERSION 0.31.16`，`CURRENT_PROJECT_VERSION 57`，tag `v0.31.16`） |
+| 本版主题 | 设备删除改为真实服务端解绑（`DELETE /my/devices`，契约 0.22.0）：204 / 404 均视为已不存在，离线落「待解绑」并自动重试；同步按 `op=delete` 落地，旧 `updatedAt` push 不复活，较新 push 复用原行 |
 | 五模块 | 首页 / 智能 / 产品 / 市场 / 我的；设备管理并入首页，规则与场景集中在「智能」 |
-| 核心能力 | BLE 扫描 / 连接 / 四特征读数采集、服务端类型目录、1h–30d 图表、家庭与房间、同步与推送注册、中英双语与动态字体 |
-| 单元测试 | **528 个用例，0 失败**（Xcode 27.2 / iPhone 17 模拟器，`** TEST SUCCEEDED **`；新增 4 个规则编辑用例） |
-| e2e | **460 通过 / 0 跳过 / 0 失败**（本地与 CI 均为 `PJGoIoT` v0.26.0，fixture） |
+| 核心能力 | BLE 扫描 / 连接 / 四特征读数采集、服务端类型目录、1h–30d 图表、家庭与房间、真实解绑与同步、推送注册、中英双语与动态字体 |
+| 单元测试 | **534 个用例，0 失败**（Xcode 27.2 / iPhone 17 模拟器，`** TEST SUCCEEDED **`；新增解绑 / 待解绑 / 复用行 / 旧 push 不复活用例） |
+| e2e | **473 通过 / 0 跳过 / 0 失败**（本地与 CI 均为 `PJGoIoT` v0.27.0，fixture） |
 | 模拟器构建 | `** BUILD SUCCEEDED **` |
-| CI | [main run 46087417382](https://github.com/platojobs/codemagic/actions/runs/46087417382) / [tag run 46087421411](https://github.com/platojobs/codemagic/actions/runs/46087421411)，均 success；CI e2e 实际后端 v0.26.0，presence 硬断言通过 |
+| CI | [main run 46087417382](https://github.com/platojobs/codemagic/actions/runs/46087417382) / [tag run 46087421411](https://github.com/platojobs/codemagic/actions/runs/46087421411)，均 success；CI e2e 实际后端 v0.27.0，presence 硬断言通过 |
 | 真机 / 签名 | **未验证**：无真机、无 Apple 开发者账号；BLE、后台任务、APNs 需真机自测 |
 | 上架 | **未上架**：材料已备，无 App Store Connect 上传与审核记录 |
 
-> **CI 后端版本**：唯一 pin 在 [`scripts/pjgoiot-version`](scripts/pjgoiot-version)（当前 `v0.26.0`）。`.github/workflows/ios.yml` 里仍写 `ref: v0.25.0`，只作 bootstrap 检出——当前推送凭证缺 `workflow` scope，无法直接改 workflow；`scripts/e2e-contract.sh` 在 CI 读取版本文件，版本不一致时 `git fetch` + `checkout` 到 pin，仍不一致直接失败。`presence` / `lastSeenAt` 已是硬断言，响应缺字段会失败而不是 `[SKIP]`。本地后端与 pin 不一致只告警、不自动切换，避免破坏开发工作区。
+> **CI 后端版本**：唯一 pin 在 [`scripts/pjgoiot-version`](scripts/pjgoiot-version)（当前 `v0.27.0`）。`.github/workflows/ios.yml` 里仍写 `ref: v0.25.0`，只作 bootstrap 检出——当前推送凭证缺 `workflow` scope，无法直接改 workflow；`scripts/e2e-contract.sh` 在 CI 读取版本文件，版本不一致时 `git fetch` + `checkout` 到 pin，仍不一致直接失败。`presence` / `lastSeenAt` 已是硬断言，响应缺字段会失败而不是 `[SKIP]`。本地后端与 pin 不一致只告警、不自动切换，避免破坏开发工作区。
 
 ## 界面截图
 
@@ -32,7 +32,7 @@
 
 | 页面 | iPhone | 大字号 / 特殊态 |
 | --- | --- | --- |
-| 首页 | [home.png](docs/screenshots/home.png) · [底部](docs/screenshots/home-bottom.png) · [200%](docs/screenshots/home-200.png) | [AX](docs/screenshots/home-ax.png) · [AX 底部](docs/screenshots/home-ax-bottom.png) |
+| 首页 | [home.png](docs/screenshots/home.png) · [底部](docs/screenshots/home-bottom.png) · [200%](docs/screenshots/home-200.png) | [AX](docs/screenshots/home-ax.png) · [AX 底部](docs/screenshots/home-ax-bottom.png) · [待解绑](docs/screenshots/device-unbind-pending.png) |
 | 产品 | [products.png](docs/screenshots/products.png) | [详情](docs/screenshots/product-detail.png) |
 | 市场 | [market.png](docs/screenshots/market.png) | — |
 | 我的 | [profile.png](docs/screenshots/profile.png) | [账号与数据](docs/screenshots/account-data.png) · [会话](docs/screenshots/sessions.png) |
@@ -51,7 +51,7 @@
 - `CBCentralManager` 真实扫描，展示名称 / 标识符 / RSSI；扫描会话写本地日志。
 - 已保存设备卡片：备注名、连接状态、最近读数、信号条、最后出现时间；按房间分段，房间标题可展开 / 收起，「未分配」固定最后。
 - 搜索别名 / 广播名 / 型号 / 标识符；排序最近出现 / 名称 / 信号 / 添加时间，默认最近出现并持久化。
-- 卡片长按「详情 / 移入房间 / 编辑 / 删除」；点卡片进详情。
+- 卡片长按「详情 / 移入房间 / 编辑 / 删除」；点卡片进详情。删除走真实 `DELETE /my/devices/{platform}/{externalId}`：服务端 204 / 404 后才隐藏；离线或失败保留卡片并标「待解绑」，同步前自动重试，长按可手动重试。
 - 今日告警摘要取当天真实触发条数；下方快捷场景横向卡，点击执行并提示结果。
 - 空态真实：无房间、房间内无设备、搜索无结果分别给主行动。
 
@@ -155,4 +155,4 @@ e2e 默认端口 8080，被占用回退 18080，也可 `E2E_PORT=18080`；后端
 | [docs/app-privacy.md](docs/app-privacy.md) | `PrivacyInfo.xcprivacy` 与代码位置逐项对照，含必需理由 API |
 | [codemagic/Resources/PrivacyInfo.xcprivacy](codemagic/Resources/PrivacyInfo.xcprivacy) | 实际打包进 App 的隐私清单 |
 
-当前版本 `v0.31.15`（build 56），未上传 App Store Connect、无审核记录。
+当前版本 `v0.31.16`（build 57），未上传 App Store Connect、无审核记录。

@@ -142,7 +142,7 @@ final class DevicesViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.emptyStateText, "没有匹配的设备，试试修改搜索词或切换分组。")
 
         for device in try savedDeviceStore.fetchAll() {
-            try savedDeviceStore.softDelete(id: device.id)
+            try savedDeviceStore.applyRemoteDelete(id: device.id, at: Date())
         }
         viewModel.reload()
         XCTAssertTrue(viewModel.filteredDevices.isEmpty)

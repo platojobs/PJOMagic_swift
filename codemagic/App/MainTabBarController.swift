@@ -61,6 +61,7 @@ final class MainTabBarController: UITabBarController {
                     roomStore: environment.roomStore,
                     executor: environment.scenarioExecutor,
                     householdService: environment.householdService,
+                    deviceUnbinder: environment.syncEngine,
                     cloudReadings: environment.cloudLatestReadings
                 ),
                 environment: environment

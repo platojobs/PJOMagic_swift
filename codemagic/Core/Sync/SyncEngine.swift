@@ -175,19 +175,22 @@ final class SyncEngine {
         status.lastError = nil
         notify()
 
-        pushPending(
-            token: session.token,
-            summary: Summary(),
-            readingsLimit: readingLimit,
-            deviceLimit: deviceLimit
-        ) { [weak self] result in
+        retryPendingUnbinds(token: session.token) { [weak self] in
             guard let self else { return }
-            switch result {
-            case .success(let summary):
-                self.metadataStore.lastSyncAt = self.now()
-                self.finish(.success(summary), completion: completion)
-            case .failure(let error):
-                self.finish(.failure(error), completion: completion)
+            self.pushPending(
+                token: session.token,
+                summary: Summary(),
+                readingsLimit: readingLimit,
+                deviceLimit: deviceLimit
+            ) { [weak self] result in
+                guard let self else { return }
+                switch result {
+                case .success(let summary):
+                    self.metadataStore.lastSyncAt = self.now()
+                    self.finish(.success(summary), completion: completion)
+                case .failure(let error):
+                    self.finish(.failure(error), completion: completion)
+                }
             }
         }
     }
@@ -294,6 +297,18 @@ final class SyncEngine {
         completion: ((Result<Summary, AppError>) -> Void)?
     ) {
         metadataStore.userID = session.userID
+        // 先补做未完成的解绑：失败不阻断本轮同步，记录保留待下次重试。
+        retryPendingUnbinds(token: session.token) { [weak self] in
+            guard let self else { return }
+            self.runPreparedSync(session: session, summary: summary, completion: completion)
+        }
+    }
+
+    private func runPreparedSync(
+        session: AnonymousSession,
+        summary: Summary,
+        completion: ((Result<Summary, AppError>) -> Void)?
+    ) {
         // 先拉家庭 / 房间并补报上次失败的归属，再做增量拉取；家庭接口失败不阻断设备同步。
         prepareHouseholds(token: session.token) { [weak self] in
             guard let self else { return }
@@ -516,12 +531,25 @@ final class SyncEngine {
             guard !remote.externalID.isEmpty else { continue }
 
             let remoteID = UUID(uuidString: remote.id)
+            // 按最后一条 op 决定本地行：活动行优先，其次同 id，最后同唯一键的 tombstone。
             let existing = try deviceStore.fetch(platform: remote.platform, externalID: remote.externalID)
                 ?? remoteID.flatMap { try? deviceStore.fetch(id: $0) }
+                ?? deviceStore.fetchAny(platform: remote.platform, externalID: remote.externalID)
 
             if change.isDeletion {
                 guard let existing else { continue }
                 let deletedAt = remote.deletedAt ?? remote.updatedAt
+                // 本地已经请求解绑：服务端删除即视为完成，立即落地 tombstone。
+                if existing.isPendingUnbind {
+                    try deviceStore.applyRemoteDelete(id: existing.id, at: deletedAt)
+                    try readingsStore.deleteAll(deviceID: existing.id)
+                    pulled += 1
+                    continue
+                }
+                // 已经删过且没有更新的删除：重复 op=delete 不重复推进。
+                if let localDeletedAt = existing.deletedAt, localDeletedAt >= deletedAt {
+                    continue
+                }
                 if existing.syncState != .synced, existing.updatedAt > deletedAt {
                     let message = self.conflictMessage(
                         name: existing.displayName,
@@ -532,6 +560,7 @@ final class SyncEngine {
                     continue
                 }
                 try deviceStore.applyRemoteDelete(id: existing.id, at: deletedAt)
+                try readingsStore.deleteAll(deviceID: existing.id)
                 pulled += 1
                 continue
             }
@@ -541,6 +570,17 @@ final class SyncEngine {
                 applyAssignment(remote, to: &local)
                 try deviceStore.upsert(local)
                 pulled += 1
+                continue
+            }
+
+            // 本地已请求解绑：在 DELETE 重试成功前不接受云端 upsert 回写，
+            // 避免设备在界面上短暂复活。
+            if existing.isPendingUnbind {
+                continue
+            }
+
+            // 删除后只有严格更新的云端版本才视为重新添加；旧版本不能靠字段差异复活 tombstone。
+            if existing.deletedAt != nil, remote.updatedAt <= existing.updatedAt {
                 continue
             }
 
@@ -592,6 +632,139 @@ final class SyncEngine {
         }
 
         return (pulled, conflicts)
+    }
+
+    // MARK: - Unbind
+
+    /// 真正走 `DELETE /my/devices/{platform}/{externalId}`。
+    ///
+    /// 先把本地行标记为待解绑（仍可见），只有服务端返回 204 / 404 后才隐藏为 tombstone；
+    /// 离线或失败保留待解绑，由下一次同步重试。
+    func unbindDevice(id: UUID, completion: @escaping (Result<DeviceUnbindOutcome, AppError>) -> Void) {
+        guard let device = try? deviceStore.fetch(id: id) else {
+            completion(.failure(.database(L10n.t("devices.deleteMissing"))))
+            return
+        }
+        do {
+            if device.deletedAt == nil {
+                try deviceStore.markPendingUnbind(id: id, at: now())
+            }
+        } catch {
+            completion(.failure(.database(L10n.f("devices.deleteFailed", String(describing: error)))))
+            return
+        }
+        refreshStatus()
+        notify()
+
+        guard let session = tokenStore.load(), !session.token.isEmpty else {
+            recordLog(L10n.f("sync.unbindPendingLog", String(describing: device.displayName)), level: .warning)
+            completion(.success(.pending))
+            return
+        }
+
+        api.deleteDevice(
+            platform: device.platform,
+            externalID: device.externalID,
+            token: session.token
+        ) { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .success:
+                self.finalizeUnbind(device, completion: completion)
+            case .failure:
+                self.recordLog(
+                    L10n.f("sync.unbindPendingLog", String(describing: device.displayName)),
+                    level: .warning
+                )
+                self.refreshStatus()
+                self.notify()
+                completion(.success(.pending))
+            }
+        }
+    }
+
+    /// 同步前补做未完成解绑；单台失败不影响其他设备，也不阻断本轮同步。
+    private func retryPendingUnbinds(token: String, completion: @escaping () -> Void) {
+        let pending = (try? deviceStore.pendingUnbind()) ?? []
+        guard !pending.isEmpty else {
+            completion()
+            return
+        }
+        retryPendingUnbinds(pending, index: 0, token: token, succeeded: 0, completion: completion)
+    }
+
+    private func retryPendingUnbinds(
+        _ devices: [SavedDevice],
+        index: Int,
+        token: String,
+        succeeded: Int,
+        completion: @escaping () -> Void
+    ) {
+        guard index < devices.count else {
+            if succeeded > 0 {
+                refreshStatus()
+                notify()
+            }
+            completion()
+            return
+        }
+        let device = devices[index]
+        api.deleteDevice(
+            platform: device.platform,
+            externalID: device.externalID,
+            token: token
+        ) { [weak self] result in
+            guard let self else { return }
+            var succeeded = succeeded
+            switch result {
+            case .success:
+                if self.finalizeUnbind(device) {
+                    succeeded += 1
+                }
+            case .failure(let error):
+                self.recordLog(
+                    L10n.f("sync.unbindRetryFailed", String(describing: device.displayName), error.code),
+                    level: .warning
+                )
+            }
+            self.retryPendingUnbinds(
+                devices,
+                index: index + 1,
+                token: token,
+                succeeded: succeeded,
+                completion: completion
+            )
+        }
+    }
+
+    @discardableResult
+    private func finalizeUnbind(_ device: SavedDevice) -> Bool {
+        do {
+            // 保留同 id 的 tombstone：重新添加时复用原行，且不会再被 push 成存活记录。
+            try deviceStore.applyRemoteDelete(id: device.id, at: now())
+            try readingsStore.deleteAll(deviceID: device.id)
+            recordLog(L10n.f("sync.unbindDone", String(describing: device.displayName)))
+            refreshStatus()
+            notify()
+            return true
+        } catch {
+            recordLog(
+                L10n.f("sync.unbindWriteFailed", String(describing: error)),
+                level: .warning
+            )
+            return false
+        }
+    }
+
+    private func finalizeUnbind(
+        _ device: SavedDevice,
+        completion: @escaping (Result<DeviceUnbindOutcome, AppError>) -> Void
+    ) {
+        if finalizeUnbind(device) {
+            completion(.success(.deleted))
+        } else {
+            completion(.failure(.database(L10n.f("devices.deleteFailed", String(describing: device.displayName)))))
+        }
     }
 
     // MARK: - Push
@@ -731,7 +904,11 @@ final class SyncEngine {
         }
         return readings
             .compactMap { reading in
-                guard let device = devices[reading.deviceID], device.deletedAt == nil else { return nil }
+                // 待解绑 / 已删除设备的读数没有上报意义；待解绑的读数保留到 DELETE 成功后再清理。
+                guard let device = devices[reading.deviceID],
+                      device.deletedAt == nil,
+                      !device.isPendingUnbind
+                else { return nil }
                 return PushReading(reading: reading, device: device)
             }
             .sorted { $0.id < $1.id }
@@ -753,10 +930,12 @@ final class SyncEngine {
             let remoteID = UUID(uuidString: server.id) ?? UUID(uuidString: conflict.id)
             let existing = try remoteID.flatMap { try deviceStore.fetch(id: $0) }
                 ?? deviceStore.fetch(platform: server.platform, externalID: server.externalID)
+                ?? deviceStore.fetchAny(platform: server.platform, externalID: server.externalID)
 
             if let existing {
                 if server.deletedAt != nil {
                     try deviceStore.applyRemoteDelete(id: existing.id, at: server.deletedAt ?? server.updatedAt)
+                    try readingsStore.deleteAll(deviceID: existing.id)
                 } else {
                     try deviceStore.upsert(merge(server, into: existing))
                 }
@@ -922,3 +1101,5 @@ final class SyncEngine {
         onChange?()
     }
 }
+
+extension SyncEngine: DeviceUnbindServicing {}

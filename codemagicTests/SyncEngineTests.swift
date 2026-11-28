@@ -10,10 +10,12 @@ final class FakeSyncAPI: SyncAPIServicing {
     var changesPages: [Result<SyncChangesPage, AppError>] = [.success(SyncChangesPage())]
     var pushResults: [Result<PushResult, AppError>] = [.success(PushResult())]
     var deviceTypeResult: Result<DeviceTypeInfo, AppError> = .failure(.network("stub"))
+    var deleteResults: [Result<Void, AppError>] = []
 
     private(set) var authCount = 0
     private(set) var changesRequests: [(cursor: Int64, limit: Int, token: String)] = []
     private(set) var pushRequests: [(clientID: String, token: String, key: String, devices: [PushDevice], readings: [PushReading])] = []
+    private(set) var deleteRequests: [(platform: String, externalID: String, token: String)] = []
 
     func createAnonymousSession(completion: @escaping (Result<AnonymousSession, AppError>) -> Void) {
         authCount += 1
@@ -47,6 +49,20 @@ final class FakeSyncAPI: SyncAPIServicing {
             completion(.success(PushResult()))
         } else {
             completion(pushResults.removeFirst())
+        }
+    }
+
+    func deleteDevice(
+        platform: String,
+        externalID: String,
+        token: String,
+        completion: @escaping (Result<Void, AppError>) -> Void
+    ) {
+        deleteRequests.append((platform, externalID, token))
+        if deleteResults.isEmpty {
+            completion(.success(()))
+        } else {
+            completion(deleteResults.removeFirst())
         }
     }
 
@@ -507,17 +523,32 @@ final class SyncEngineTests: XCTestCase {
 
     // MARK: - Tombstone
 
-    func testPushTombstoneMarksSyncedAndHidesRecord() throws {
-        let device = makeSavedDevice(name: "待删除设备")
+    func testPendingUnbindIsNotPushedAndRetriesAsDelete() throws {
+        let device = makeSavedDevice(name: "待解绑设备")
         try savedDeviceStore.upsert(device)
-        try savedDeviceStore.softDelete(id: device.id)
+        try savedDeviceStore.markPendingUnbind(id: device.id)
 
+        // 离线：DELETE 失败，设备保留可见，不能通过 push tombstone 假装删除。
+        api.deleteResults = [.failure(.network("offline"))]
         let engine = makeEngine()
         _ = runSync(engine)
 
-        XCTAssertEqual(api.pushRequests.count, 1)
-        XCTAssertEqual(api.pushRequests.first?.devices.first?.deleted, true)
-        XCTAssertTrue(try savedDeviceStore.fetchAll().isEmpty, "删除后不应出现在列表")
+        XCTAssertEqual(api.deleteRequests.count, 1)
+        XCTAssertTrue(
+            api.pushRequests.flatMap(\.devices).isEmpty,
+            "待解绑设备不能进入 push"
+        )
+        XCTAssertEqual(try savedDeviceStore.fetchAll().count, 1, "失败时设备仍应展示")
+        XCTAssertEqual(engine.status.pendingCount, 1)
+        let pending = try XCTUnwrap(savedDeviceStore.fetch(id: device.id))
+        XCTAssertTrue(pending.isPendingUnbind)
+
+        // 联网后同步重试 DELETE，成功才落 tombstone 并隐藏。
+        api.deleteResults = [.success(())]
+        _ = runSync(engine)
+
+        XCTAssertEqual(api.deleteRequests.count, 2)
+        XCTAssertTrue(try savedDeviceStore.fetchAll().isEmpty)
         XCTAssertEqual(engine.status.pendingCount, 0)
         let tombstone = try XCTUnwrap(savedDeviceStore.fetch(id: device.id))
         XCTAssertNotNil(tombstone.deletedAt)
@@ -550,6 +581,141 @@ final class SyncEngineTests: XCTestCase {
         let stored = try XCTUnwrap(savedDeviceStore.fetch(id: local.id))
         XCTAssertEqual(stored.deletedAt, deletedAt)
         XCTAssertEqual(stored.syncState, .synced)
+    }
+
+    private func runUnbind(
+        _ engine: SyncEngine,
+        id: UUID
+    ) -> Result<DeviceUnbindOutcome, AppError>? {
+        var captured: Result<DeviceUnbindOutcome, AppError>?
+        engine.unbindDevice(id: id) { captured = $0 }
+        return captured
+    }
+
+    func testUnbindDeviceSuccessTombstonesAndRemovesReadings() throws {
+        let device = makeSavedDevice(name: "解绑设备")
+        try savedDeviceStore.upsert(device)
+        let reading = DeviceReading(deviceID: device.id, metric: .temperature, value: 21, unit: "℃")
+        try readingsStore.insert(reading)
+        try readingsStore.markSynced(ids: [reading.id])
+        tokenStore.session = AnonymousSession(userID: "user-1", token: "token-1")
+
+        let engine = makeEngine()
+        XCTAssertEqual(try XCTUnwrap(runUnbind(engine, id: device.id)).get(), .deleted)
+
+        XCTAssertEqual(api.deleteRequests.count, 1)
+        XCTAssertEqual(api.deleteRequests.first?.platform, SavedDevice.iosPlatform)
+        XCTAssertEqual(api.deleteRequests.first?.externalID, device.externalID)
+        XCTAssertTrue(try savedDeviceStore.fetchAll().isEmpty)
+        XCTAssertEqual(engine.status.pendingCount, 0)
+        let tombstone = try XCTUnwrap(savedDeviceStore.fetch(id: device.id))
+        XCTAssertNotNil(tombstone.deletedAt)
+        XCTAssertEqual(tombstone.syncState, .synced)
+        XCTAssertTrue(try readingsStore.fetchRecent(deviceID: device.id, metric: .temperature).isEmpty)
+    }
+
+    func testUnbindOfflineKeepsPendingVisibleThenSyncRetries() throws {
+        let device = makeSavedDevice(name: "离线解绑")
+        try savedDeviceStore.upsert(device)
+        tokenStore.session = AnonymousSession(userID: "user-1", token: "token-1")
+        api.deleteResults = [.failure(.network("offline"))]
+
+        let engine = makeEngine()
+        XCTAssertEqual(try XCTUnwrap(runUnbind(engine, id: device.id)).get(), .pending)
+        let pending = try XCTUnwrap(savedDeviceStore.fetch(id: device.id))
+        XCTAssertTrue(pending.isPendingUnbind)
+        XCTAssertNil(pending.deletedAt, "失败时不能提前隐藏")
+        XCTAssertEqual(try savedDeviceStore.fetchAll().count, 1)
+        XCTAssertEqual(engine.status.pendingCount, 1)
+
+        api.deleteResults = [.success(())]
+        _ = runSync(engine)
+
+        XCTAssertEqual(api.deleteRequests.count, 2, "同步前应重试 DELETE")
+        XCTAssertTrue(try savedDeviceStore.fetchAll().isEmpty)
+        XCTAssertNotNil(try savedDeviceStore.fetch(id: device.id)?.deletedAt)
+        XCTAssertEqual(engine.status.pendingCount, 0)
+    }
+
+    func testReAddedDeviceReusesOriginalRow() throws {
+        let device = makeSavedDevice(name: "解绑后重加")
+        try savedDeviceStore.upsert(device)
+        tokenStore.session = AnonymousSession(userID: "user-1", token: "token-1")
+
+        let engine = makeEngine()
+        _ = runUnbind(engine, id: device.id)
+        XCTAssertTrue(try savedDeviceStore.fetchAll().isEmpty)
+
+        let revived = try XCTUnwrap(
+            savedDeviceStore.reviveDeletedDevice(
+                peripheralID: device.peripheralID,
+                advertisedName: "解绑后重加",
+                lastSeenAt: Date(),
+                at: Date()
+            )
+        )
+        XCTAssertEqual(revived.id, device.id)
+        XCTAssertNil(revived.deletedAt)
+
+        _ = runSync(engine)
+        let pushed = try XCTUnwrap(api.pushRequests.flatMap(\.devices).first)
+        XCTAssertEqual(UUID(uuidString: pushed.id), device.id)
+        XCTAssertFalse(pushed.deleted)
+    }
+
+    func testNewerRemoteUpsertRevivesTombstoneButOlderDoesNot() throws {
+        let peripheralID = UUID()
+        let local = SavedDevice(
+            peripheralID: peripheralID,
+            advertisedName: "已删除",
+            updatedAt: Date(timeIntervalSince1970: 1_000),
+            syncState: .synced
+        )
+        try savedDeviceStore.upsert(local)
+        try savedDeviceStore.applyRemoteDelete(id: local.id, at: Date(timeIntervalSince1970: 2_000))
+
+        api.changesPages = [
+            .success(
+                SyncChangesPage(
+                    changes: [
+                        makeUpsertChange(
+                            id: local.id.uuidString,
+                            externalID: peripheralID.uuidString.uppercased(),
+                            alias: "旧 push",
+                            updatedAt: Date(timeIntervalSince1970: 1_500)
+                        )
+                    ],
+                    nextCursor: 1,
+                    hasMore: false
+                )
+            )
+        ]
+        let engine = makeEngine()
+        _ = runSync(engine)
+        XCTAssertTrue(try savedDeviceStore.fetchAll().isEmpty, "旧 updatedAt 不能复活")
+        XCTAssertNotNil(try savedDeviceStore.fetch(id: local.id)?.deletedAt)
+
+        api.changesPages = [
+            .success(
+                SyncChangesPage(
+                    changes: [
+                        makeUpsertChange(
+                            id: local.id.uuidString,
+                            externalID: peripheralID.uuidString.uppercased(),
+                            alias: "新 push",
+                            updatedAt: Date(timeIntervalSince1970: 3_000)
+                        )
+                    ],
+                    nextCursor: 2,
+                    hasMore: false
+                )
+            )
+        ]
+        _ = runSync(engine)
+        let revived = try XCTUnwrap(savedDeviceStore.fetch(id: local.id))
+        XCTAssertNil(revived.deletedAt)
+        XCTAssertEqual(revived.syncState, .synced)
+        XCTAssertEqual(try savedDeviceStore.fetchAll().count, 1)
     }
 
     // MARK: - 失败降级
@@ -1487,6 +1653,38 @@ final class SyncAPIClientTests: XCTestCase {
         XCTAssertEqual(info.vendor, "Acme")
         XCTAssertEqual(info.gattServices.first?.uuid, "180F")
         XCTAssertTrue(client.requests.first?.url.absoluteString.contains("/api/v1/device-types/panel") == true)
+    }
+
+    func testDeleteDeviceTreats204And404AsSuccess() throws {
+        for status in [204, 404] {
+            let client = StubHTTPClient(statusCode: status) { _ in .success(Data()) }
+            let api = SyncAPIClient(configuration: APIConfiguration(baseURL: baseURL), httpClient: client)
+
+            let result = waitForResult {
+                api.deleteDevice(platform: "ios", externalID: "ABC", token: "tk", completion: $0)
+            }
+            XCTAssertNoThrow(try result.get(), "HTTP \(status) 应视为已不存在")
+
+            let request = try XCTUnwrap(client.requests.first)
+            XCTAssertEqual(request.method, "DELETE")
+            XCTAssertEqual(request.headers["Authorization"], "Bearer tk")
+            XCTAssertTrue(request.url.absoluteString.contains("/api/v1/my/devices/ios/ABC"))
+        }
+    }
+
+    func testDeleteDeviceMapsServerFailure() throws {
+        let client = StubHTTPClient(statusCode: 500) { _ in
+            .success(Data(#"{"error":{"code":"INTERNAL","message":"boom"}}"#.utf8))
+        }
+        let api = SyncAPIClient(configuration: APIConfiguration(baseURL: baseURL), httpClient: client)
+
+        let result = waitForResult {
+            api.deleteDevice(platform: "ios", externalID: "ABC", token: "tk", completion: $0)
+        }
+        guard case .failure(let error) = result else {
+            return XCTFail("500 不应视为解绑成功")
+        }
+        XCTAssertEqual(error.code, "NET-002")
     }
 }
 

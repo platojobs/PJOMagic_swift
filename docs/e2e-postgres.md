@@ -5,7 +5,7 @@
 ## 运行
 
 ```bash
-git -C ../PJGoIoT worktree add /tmp/pjgoiot-v026 v0.26.0
+git -C ../PJGoIoT worktree add /tmp/pjgoiot-v027 v0.27.0
 PJGOIOT_DIR=/tmp/pjgoiot-v026 ./scripts/e2e-postgres.sh
 ```
 
@@ -27,4 +27,4 @@ PJGOIOT_DIR=/tmp/pjgoiot-v026 ./scripts/e2e-postgres.sh
 
 - GitHub Actions macOS runner 不能跑 Docker，本项**不进 CI**，只在本地执行。
 - CI 只跑 `e2e-contract.sh`（fixture）。fixture 不记录读数接收时间，`presence` 恒为 `unknown`，不能证明 online / offline；这两条由本文件的真实 Postgres 步骤覆盖。
-- 后端版本唯一 pin 在 `scripts/pjgoiot-version`（当前 `v0.26.0`）。CI 的 workflow 仍以 v0.25.0 检出作 bootstrap（凭证缺 `workflow` scope），由 `scripts/e2e-contract.sh` 在 CI 内切到 pin 并校验；`presence` / `lastSeenAt` 走硬断言，缺字段直接失败。
+- 后端版本唯一 pin 在 `scripts/pjgoiot-version`（当前 `v0.27.0`）。CI 的 workflow 仍以 v0.25.0 检出作 bootstrap（凭证缺 `workflow` scope），由 `scripts/e2e-contract.sh` 在 CI 内切到 pin 并校验；`presence` / `lastSeenAt` 走硬断言，缺字段直接失败。

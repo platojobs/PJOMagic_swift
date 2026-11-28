@@ -45,21 +45,40 @@ final class SavedDeviceStore {
         return rows.compactMap(Self.makeDevice).first
     }
 
-    /// 待上传记录：本地新增/修改/删除但尚未同步的行，包含 tombstone。
+    /// 按服务端唯一键读取，包含 tombstone；`op=delete` 与重新添加复用同一行时使用。
+    /// 若同时存在活动行与 tombstone，活动行优先。
+    func fetchAny(platform: String, externalID: String) throws -> SavedDevice? {
+        let rows = try database.query(
+            """
+            SELECT * FROM saved_devices
+            WHERE platform = ? AND external_id = ?
+            ORDER BY CASE WHEN deleted_at IS NULL THEN 0 ELSE 1 END, updated_at DESC
+            LIMIT 1;
+            """,
+            [.text(platform), .text(externalID.uppercased())]
+        )
+        return rows.compactMap(Self.makeDevice).first
+    }
+
+    /// 待上传记录：本地新增/修改但尚未同步的行。
+    /// `pendingDelete` 不在此列：它由解绑重试链路调用 `DELETE`，绝不通过 push tombstone 落地。
     /// `limit` 用于后台唤醒场景限制单次网络请求量，剩余记录留待下次同步。
     func fetchPending(limit: Int? = nil) throws -> [SavedDevice] {
         let sql = limit == nil
             ? """
               SELECT * FROM saved_devices
-              WHERE sync_state != ?
+              WHERE sync_state NOT IN (?, ?)
               ORDER BY updated_at ASC;
               """
             : """
               SELECT * FROM saved_devices
-              WHERE sync_state != ?
+              WHERE sync_state NOT IN (?, ?)
               ORDER BY updated_at ASC LIMIT ?;
               """
-        var parameters: [SQLValue] = [.text(SyncState.synced.rawValue)]
+        var parameters: [SQLValue] = [
+            .text(SyncState.synced.rawValue),
+            .text(SyncState.pendingDelete.rawValue),
+        ]
         if let limit {
             parameters.append(.integer(Int64(limit)))
         }
@@ -194,20 +213,62 @@ final class SavedDeviceStore {
         return rows.compactMap(Self.makeDevice)
     }
 
-    func softDelete(id: UUID, at date: Date = Date()) throws {
+    /// 标记「待解绑」：行仍然可见，等待服务端 `DELETE` 成功后才隐藏。
+    /// 不清 `deleted_at`（旧版本 tombstone 保持隐藏），也不参与 push。
+    func markPendingUnbind(id: UUID, at date: Date = Date()) throws {
         try database.execute(
             """
             UPDATE saved_devices
-            SET deleted_at = ?, updated_at = ?, sync_state = ?
-            WHERE id = ?;
+            SET updated_at = ?, sync_state = ?
+            WHERE id = ? AND deleted_at IS NULL;
             """,
             [
-                .double(date.timeIntervalSince1970),
                 .double(date.timeIntervalSince1970),
                 .text(SyncState.pendingDelete.rawValue),
                 .text(id.uuidString),
             ]
         )
+    }
+
+    /// 等待服务端解绑的全部记录，包含旧版本遗留的本地 tombstone。
+    func pendingUnbind() throws -> [SavedDevice] {
+        let rows = try database.query(
+            "SELECT * FROM saved_devices WHERE sync_state = ? ORDER BY updated_at ASC;",
+            [.text(SyncState.pendingDelete.rawValue)]
+        )
+        return rows.compactMap(Self.makeDevice)
+    }
+
+    /// 重新添加同一台设备时复用原 tombstone：保留 id / 创建时间 / 归属与标记，清掉删除态。
+    /// 返回 `nil` 表示没有可复用的 tombstone，调用方应新建记录。
+    func reviveDeletedDevice(
+        peripheralID: UUID,
+        advertisedName: String,
+        lastSeenAt: Date?,
+        at date: Date
+    ) throws -> SavedDevice? {
+        let rows = try database.query(
+            """
+            SELECT * FROM saved_devices
+            WHERE peripheral_id = ? AND deleted_at IS NOT NULL
+            ORDER BY deleted_at DESC LIMIT 1;
+            """,
+            [.text(peripheralID.uuidString)]
+        )
+        guard var device = rows.compactMap(Self.makeDevice).first else { return nil }
+        device.advertisedName = advertisedName
+        device.advertisedNamePatch = .set(advertisedName)
+        device.lastSeenAt = lastSeenAt
+        // 服务端 LWW 要求严格更新；保证重新添加一定晚于本地 tombstone。
+        device.updatedAt = max(date, device.updatedAt.addingTimeInterval(0.001))
+        device.deletedAt = nil
+        device.syncState = .pending
+        // 别名 / 分组 / 标记由服务端 tombstone 保留，重新添加时不主动覆盖。
+        device.aliasPatch = .absent
+        device.groupPatch = .absent
+        device.markedAtPatch = .absent
+        try upsert(device)
+        return device
     }
 
     /// 服务端已删除（tombstone）：本地同步为已删除且不再待上传。

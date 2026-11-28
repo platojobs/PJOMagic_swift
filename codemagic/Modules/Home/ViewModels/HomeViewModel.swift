@@ -159,16 +159,22 @@ final class HomeViewModel {
     func saveDevice(_ row: HomeDeviceRow) {
         guard !row.isSaved else { return }
         let now = Date()
-        let device = SavedDevice(
-            peripheralID: row.peripheralID,
-            advertisedName: row.name,
-            groupName: SavedDevice.defaultGroupName,
-            lastSeenAt: row.lastSeenAt,
-            createdAt: now,
-            updatedAt: now,
-            advertisedNamePatch: .set(row.name)
-        )
         do {
+            // 删除后再次扫描保存：复用原 tombstone 的 id，避免服务端重新添加时另起一行。
+            let device = try savedDeviceStore.reviveDeletedDevice(
+                peripheralID: row.peripheralID,
+                advertisedName: row.name,
+                lastSeenAt: row.lastSeenAt,
+                at: now
+            ) ?? SavedDevice(
+                peripheralID: row.peripheralID,
+                advertisedName: row.name,
+                groupName: SavedDevice.defaultGroupName,
+                lastSeenAt: row.lastSeenAt,
+                createdAt: now,
+                updatedAt: now,
+                advertisedNamePatch: .set(row.name)
+            )
             try savedDeviceStore.upsert(device)
             savedDevices = try savedDeviceStore.fetchAll()
             if var live = liveDevices[row.peripheralID] {

@@ -840,6 +840,143 @@ private func run() -> Int32 {
         "group 空串与 markedAt null 同样参与内容比较"
     )
 
+    // MARK: 3.8 设备解绑
+
+    report.section("3.8 设备解绑 DELETE /my/devices（204 / 404 / op=delete / 旧 push 不复活）")
+    let unbindID = "77777777-7777-4777-8777-777777777777"
+    let unbindExternalID = unbindID.uppercased()
+    let unbindAlias = "待解绑设备"
+    let unbindStart = Date(timeIntervalSinceNow: -120)
+    let unbindSeed = client.request(
+        "POST",
+        "sync/push",
+        token: tokenA,
+        idempotencyKey: "\(idempotencyKey)-unbind-seed",
+        json: ["clientId": clientID, "devices": [
+            madeDevice(
+                id: unbindID,
+                platform: "ios",
+                externalID: unbindExternalID,
+                mac: nil,
+                alias: unbindAlias,
+                updatedAt: unbindStart
+            ),
+        ]]
+    )
+    report.check(unbindSeed.status == 200, "解绑前置设备上报成功", "status=\(unbindSeed.status)")
+
+    let unbindDelete = client.request("DELETE", "my/devices/ios/\(unbindExternalID)", token: tokenA)
+    report.check(
+        unbindDelete.status == 204,
+        "DELETE 解绑返回 204",
+        "status=\(unbindDelete.status) body=\(bodyText(unbindDelete.body))"
+    )
+
+    let unbindDetail = client.request("GET", "my/devices/ios/\(unbindExternalID)", token: tokenA)
+    report.check(unbindDetail.status == 404, "解绑后详情 404", "status=\(unbindDetail.status)")
+
+    let unbindList = client.request("GET", "my/devices", token: tokenA)
+    let unbindItems = list((jsonObject(unbindList.body) ?? [:])["items"])
+    report.check(
+        unbindList.status == 200
+            && !unbindItems.contains {
+                text($0, "id") == unbindID || text($0, "externalId") == unbindExternalID
+            },
+        "解绑后列表查不到该设备",
+        "status=\(unbindList.status) items=\(unbindItems.count)"
+    )
+
+    let unbindDeleteAgain = client.request("DELETE", "my/devices/ios/\(unbindExternalID)", token: tokenA)
+    report.check(
+        unbindDeleteAgain.status == 204,
+        "重复 DELETE 仍返回 204",
+        "status=\(unbindDeleteAgain.status)"
+    )
+
+    let unbindChangesResponse = client.request("GET", "sync/changes?cursor=0&limit=500", token: tokenA)
+    let unbindChanges = list((jsonObject(unbindChangesResponse.body) ?? [:])["changes"])
+    let unbindDeleteChange = unbindChanges.last {
+        text($0, "entity") == "user_device"
+            && text($0, "op") == "delete"
+            && text($0["payload"] as? [String: Any] ?? [:], "externalId") == unbindExternalID
+    }
+    report.check(
+        unbindDeleteChange != nil,
+        "增量同步包含 user_device / op=delete",
+        "changes=\(unbindChanges.count)"
+    )
+    if let payload = unbindDeleteChange?["payload"] as? [String: Any] {
+        report.check(
+            text(payload, "id") == unbindID,
+            "delete 快照保留原 id",
+            "id=\(text(payload, "id"))"
+        )
+        report.check(
+            text(payload, "alias") == unbindAlias,
+            "delete 快照是完整快照（alias 仍在）",
+            "alias=\(text(payload, "alias"))"
+        )
+        report.check(
+            payload["deletedAt"] is String,
+            "delete 快照带 deletedAt",
+            "deletedAt=\(String(describing: payload["deletedAt"]))"
+        )
+    }
+
+    let staleUnbindPush = client.request(
+        "POST",
+        "sync/push",
+        token: tokenA,
+        idempotencyKey: "\(idempotencyKey)-unbind-stale",
+        json: ["clientId": clientID, "devices": [
+            madeDevice(
+                id: unbindID,
+                platform: "ios",
+                externalID: unbindExternalID,
+                mac: nil,
+                alias: "旧 push",
+                updatedAt: unbindStart
+            ),
+        ]]
+    )
+    report.check(staleUnbindPush.status == 200, "旧 updatedAt push 请求返回 200", "status=\(staleUnbindPush.status)")
+    let afterStalePush = client.request("GET", "my/devices/ios/\(unbindExternalID)", token: tokenA)
+    report.check(
+        afterStalePush.status == 404,
+        "旧 updatedAt push 不复活设备",
+        "status=\(afterStalePush.status)"
+    )
+
+    // 删除 tombstone 的 updatedAt 是服务端微秒级时间；e2e 的 rfc3339 只到秒，
+    // 因此重新添加至少前进 1 秒，才能满足「严格更新」。
+    let readdAt = Date().addingTimeInterval(1)
+    let readdPush = client.request(
+        "POST",
+        "sync/push",
+        token: tokenA,
+        idempotencyKey: "\(idempotencyKey)-unbind-readd",
+        json: ["clientId": clientID, "devices": [
+            madeDevice(
+                id: unbindID,
+                platform: "ios",
+                externalID: unbindExternalID,
+                mac: nil,
+                alias: "重新添加",
+                updatedAt: readdAt
+            ),
+        ]]
+    )
+    report.check(readdPush.status == 200, "较新 updatedAt push 请求返回 200", "status=\(readdPush.status)")
+    let afterReadd = client.request("GET", "my/devices/ios/\(unbindExternalID)", token: tokenA)
+    let afterReaddObject = jsonObject(afterReadd.body) ?? [:]
+    report.check(
+        afterReadd.status == 200
+            && text(afterReaddObject, "id") == unbindID
+            && text(afterReaddObject, "alias") == "重新添加",
+        "较新 push 复用同一行重新添加",
+        "status=\(afterReadd.status) id=\(text(afterReaddObject, "id")) alias=\(text(afterReaddObject, "alias"))"
+    )
+
     // MARK: 4. 幂等重放
 
     report.section("4. 同 Idempotency-Key 重放")

@@ -393,7 +393,7 @@ final class AccountTests: XCTestCase {
         let deleted = makeSavedDevice(name: "已删除设备")
         try deviceStore.upsert(active)
         try deviceStore.upsert(deleted)
-        try deviceStore.softDelete(id: deleted.id)
+        try deviceStore.applyRemoteDelete(id: deleted.id, at: Date())
         try deviceStore.markSynced(ids: [active.id, deleted.id], at: Date())
         try readingsStore.insert(DeviceReading(deviceID: active.id, metric: .temperature, value: 21, unit: "℃"))
         try readingsStore.insert(DeviceReading(deviceID: active.id, metric: .battery, value: 80, unit: "%"))

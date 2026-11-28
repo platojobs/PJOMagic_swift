@@ -95,9 +95,26 @@ final class DeviceCardCell: UICollectionViewCell {
         rssi: Int?,
         cloudReportedAt: Date? = nil,
         isUnsynced: Bool = false,
+        isPendingUnbind: Bool = false,
         onTap: @escaping () -> Void
     ) {
         nameLabel.text = device.displayName
+        if isPendingUnbind {
+            // 解绑请求未获服务端确认：保留卡片并明确标注，绝不静默消失。
+            statusLabel.text = L10n.t("device.unbind.pending")
+            statusLabel.textColor = Palette.warning
+            readingLabel.text = readingText
+            signalView.isHidden = true
+            timeLabel.text = L10n.t("device.unbind.pendingHint")
+            card.onTap(onTap)
+            accessibilityLabel = L10n.f(
+                "home.a11y.card",
+                device.displayName,
+                L10n.t("device.unbind.pending"),
+                readingText
+            )
+            return
+        }
         // 与房间详情共用同一份四档判定：本机 BLE 连接优先，其次服务端上报状态。
         let linkStatus = DeviceLinkStatus(isConnected: isConnected, presence: presence)
         if device.isConnectable {

@@ -15,6 +15,8 @@ final class HomeDashboardViewModel {
     private(set) var currentHousehold: Household?
 
     var onChange: (() -> Void)?
+    /// 解绑结果：界面据此提示「已解绑」或「待解绑，联网后自动重试」。
+    var onUnbindResult: ((DeviceUnbindOutcome) -> Void)?
 
     private let bluetooth: BluetoothServicing
     private let savedDeviceStore: SavedDeviceStore
@@ -26,6 +28,7 @@ final class HomeDashboardViewModel {
     private let roomStore: RoomStore
     private let executor: ScenarioExecutor
     private let householdService: HouseholdService?
+    private let deviceUnbinder: DeviceUnbindServicing?
     private let cloudReadings: CloudLatestReadingsProviding?
     private let now: () -> Date
     private var recentRSSI: [UUID: Int] = [:]
@@ -43,6 +46,7 @@ final class HomeDashboardViewModel {
         roomStore: RoomStore,
         executor: ScenarioExecutor,
         householdService: HouseholdService? = nil,
+        deviceUnbinder: DeviceUnbindServicing? = nil,
         cloudReadings: CloudLatestReadingsProviding? = nil,
         now: @escaping () -> Date = Date.init
     ) {
@@ -56,6 +60,7 @@ final class HomeDashboardViewModel {
         self.roomStore = roomStore
         self.executor = executor
         self.householdService = householdService
+        self.deviceUnbinder = deviceUnbinder
         self.cloudReadings = cloudReadings
         self.now = now
         self.sort = settingsStore.deviceSort
@@ -134,6 +139,10 @@ final class HomeDashboardViewModel {
     /// 设备卡片是否「未同步」：从未接入家庭，或本机仍有待上报修改。
     func isUnsynced(_ device: SavedDevice) -> Bool {
         device.householdID == nil || device.syncState != .synced
+    }
+
+    func isPendingUnbind(_ device: SavedDevice) -> Bool {
+        device.isPendingUnbind
     }
 
     private func isVisible(_ device: SavedDevice, in current: Household?) -> Bool {
@@ -316,13 +325,33 @@ final class HomeDashboardViewModel {
         }
     }
 
+    /// 解绑设备：服务端确认后才隐藏；离线或失败落「待解绑」，联网后由同步重试。
     func deleteDevice(id: UUID) {
-        do {
-            try savedDeviceStore.softDelete(id: id)
-            reload()
-        } catch {
-            lastError = .database(L10n.f("devices.deleteFailed", String(describing: error)))
-            onChange?()
+        guard let deviceUnbinder else {
+            do {
+                try savedDeviceStore.markPendingUnbind(id: id)
+                lastNotice = L10n.t("device.unbind.pendingNotice")
+                reload()
+                onUnbindResult?(.pending)
+            } catch {
+                lastError = .database(L10n.f("devices.deleteFailed", String(describing: error)))
+                onChange?()
+            }
+            return
+        }
+        deviceUnbinder.unbindDevice(id: id) { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .success(let outcome):
+                self.lastNotice = outcome == .deleted
+                    ? L10n.t("device.unbind.done")
+                    : L10n.t("device.unbind.pendingNotice")
+                self.reload()
+                self.onUnbindResult?(outcome)
+            case .failure(let error):
+                self.lastError = error
+                self.reload()
+            }
         }
     }
 

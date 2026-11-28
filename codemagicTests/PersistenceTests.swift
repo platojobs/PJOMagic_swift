@@ -75,36 +75,51 @@ final class PersistenceTests: XCTestCase {
         XCTAssertEqual(loaded.aliasPatch, .set("待同步别名"))
     }
 
-    func testSoftDeleteKeepsRowForSync() throws {
+    func testMarkPendingUnbindKeepsRowVisibleAndOutOfPush() throws {
         let store = SavedDeviceStore(database: testDatabase.database)
         let device = makeSavedDevice()
         try store.upsert(device)
-        try store.softDelete(id: device.id, at: Date(timeIntervalSince1970: 2000))
+        try store.markPendingUnbind(id: device.id, at: Date(timeIntervalSince1970: 2000))
 
-        XCTAssertTrue(try store.fetchAll().isEmpty)
-
-        let rows = try testDatabase.database.query(
-            "SELECT * FROM saved_devices WHERE id = ?;",
-            [.text(device.id.uuidString)]
-        )
-        let row = try XCTUnwrap(rows.first)
-        XCTAssertNotNil(row.double("deleted_at"))
-        XCTAssertEqual(row.text("sync_state"), SyncState.pendingDelete.rawValue)
-        XCTAssertEqual(row.double("updated_at"), 2000)
+        let visible = try XCTUnwrap(store.fetch(id: device.id))
+        XCTAssertTrue(visible.isPendingUnbind)
+        XCTAssertEqual(visible.syncState, .pendingDelete)
+        XCTAssertNil(visible.deletedAt, "待解绑不能提前写成 tombstone")
+        XCTAssertEqual(visible.updatedAt.timeIntervalSince1970, 2000)
+        XCTAssertEqual(try store.fetchAll().count, 1, "待解绑设备仍需展示")
+        XCTAssertTrue(try store.fetchPending().isEmpty, "待解绑不能走 push tombstone")
+        XCTAssertEqual(try store.pendingUnbind().map(\.id), [device.id])
     }
 
-    func testSavedDeviceCanBeReinsertedAfterSoftDelete() throws {
+    func testReviveDeletedDeviceReusesSameRow() throws {
         let store = SavedDeviceStore(database: testDatabase.database)
         let peripheralID = UUID()
         let first = makeSavedDevice(peripheralID: peripheralID, name: "旧记录")
         try store.upsert(first)
-        try store.softDelete(id: first.id)
+        try store.applyRemoteDelete(id: first.id, at: Date(timeIntervalSince1970: 2000))
 
-        let second = makeSavedDevice(peripheralID: peripheralID, name: "新记录")
-        try store.upsert(second)
+        let revived = try XCTUnwrap(
+            store.reviveDeletedDevice(
+                peripheralID: peripheralID,
+                advertisedName: "新记录",
+                lastSeenAt: Date(timeIntervalSince1970: 2100),
+                at: Date(timeIntervalSince1970: 2100)
+            )
+        )
 
+        XCTAssertEqual(revived.id, first.id, "重新添加复用原行 id")
+        XCTAssertEqual(
+            revived.createdAt.timeIntervalSince1970,
+            first.createdAt.timeIntervalSince1970,
+            accuracy: 0.001,
+            "重新添加保留原创建时间"
+        )
+        XCTAssertNil(revived.deletedAt)
+        XCTAssertEqual(revived.syncState, .pending)
+        XCTAssertGreaterThan(revived.updatedAt, Date(timeIntervalSince1970: 2000))
         XCTAssertEqual(try store.fetch(peripheralID: peripheralID)?.advertisedName, "新记录")
         XCTAssertEqual(try store.fetchAll().count, 1)
+        XCTAssertEqual(try store.fetchPending().count, 1)
     }
 
     func testRuleStorePersistsToggleState() throws {

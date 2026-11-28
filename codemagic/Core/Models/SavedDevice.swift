@@ -172,6 +172,9 @@ struct SavedDevice: Identifiable, Equatable {
     /// 从服务端拉回的 Android 设备只在本机占位展示，无法通过 CoreBluetooth 连接。
     var isConnectable: Bool { platform == SavedDevice.iosPlatform }
 
+    /// 本地已标记解绑、等待服务端 `DELETE` 成功；此时设备仍展示但不可再当作正常记录。
+    var isPendingUnbind: Bool { syncState == .pendingDelete && deletedAt == nil }
+
     /// 跨平台设备的展示文案；本机可连接时为 nil。
     var connectUnavailableText: String? {
         guard !isConnectable else { return nil }

@@ -37,6 +37,9 @@ struct RoomDetailEntry: Equatable {
 
     /// 本机可连接时用统一四档标题；跨平台设备如实说明来源边界。
     var statusText: String {
+        if device.isPendingUnbind {
+            return L10n.t("device.unbind.pending")
+        }
         guard device.isConnectable else {
             return device.connectUnavailableText ?? linkStatus.notConnectableText
         }
@@ -45,7 +48,10 @@ struct RoomDetailEntry: Equatable {
 
     /// 第二行：云端是否超时 / 最近上报时间；跨平台设备与「本机不可连接」同时呈现，互不遮蔽。
     var presenceNote: String? {
-        linkStatus.secondaryText(
+        if device.isPendingUnbind {
+            return L10n.t("device.unbind.pendingHint")
+        }
+        return linkStatus.secondaryText(
             connectable: device.isConnectable,
             serverLastSeenAt: device.serverLastSeenAt,
             localLastSeenAt: device.lastSeenAt,

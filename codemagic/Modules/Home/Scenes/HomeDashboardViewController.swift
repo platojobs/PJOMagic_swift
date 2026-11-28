@@ -113,6 +113,15 @@ final class HomeDashboardViewController: UIViewController {
             self?.refreshControls()
             self?.collectionView.reloadData()
         }
+        viewModel.onUnbindResult = { [weak self] outcome in
+            guard let self else { return }
+            switch outcome {
+            case .deleted:
+                ToastView.show(L10n.t("device.unbind.done"), kind: .success, in: self)
+            case .pending:
+                ToastView.show(L10n.t("device.unbind.pendingNotice"), kind: .info, in: self)
+            }
+        }
         viewModel.reload()
         LaunchMetrics.mark("home-data-ready")
     }
@@ -260,7 +269,8 @@ final class HomeDashboardViewController: UIViewController {
                 readingText: viewModel.readingText(for: device),
                 rssi: viewModel.rssi(for: device),
                 cloudReportedAt: viewModel.cloudReportedAt(for: device),
-                isUnsynced: viewModel.isUnsynced(device)
+                isUnsynced: viewModel.isUnsynced(device),
+                isPendingUnbind: viewModel.isPendingUnbind(device)
             ) {}
             sizingCard.setNeedsLayout()
             sizingCard.layoutIfNeeded()
@@ -669,6 +679,11 @@ final class HomeDashboardViewController: UIViewController {
     }
 
     private func openDetail(for device: SavedDevice) {
+        // 待解绑设备不再进入连接 / 采集流程，避免删除意图与服务端数据来回拉扯。
+        guard !device.isPendingUnbind else {
+            ToastView.show(L10n.t("device.unbind.pendingHint"), kind: .info, in: self)
+            return
+        }
         let detailViewModel = DeviceDetailViewModel(
             device: device,
             bluetooth: environment.bluetooth,
@@ -838,7 +853,8 @@ extension HomeDashboardViewController: UICollectionViewDataSource {
                 readingText: viewModel.readingText(for: device),
                 rssi: viewModel.rssi(for: device),
                 cloudReportedAt: viewModel.cloudReportedAt(for: device),
-                isUnsynced: viewModel.isUnsynced(device)
+                isUnsynced: viewModel.isUnsynced(device),
+                isPendingUnbind: viewModel.isPendingUnbind(device)
             ) { [weak self] in
                 self?.openDetail(for: device)
             }
@@ -944,6 +960,15 @@ extension HomeDashboardViewController: UICollectionViewDelegate {
         let device = items[indexPath.item]
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
             guard let self else { return nil }
+            if device.isPendingUnbind {
+                let retry = UIAction(
+                    title: L10n.t("device.unbind.retry"),
+                    image: UIImage(systemName: SymbolName.refresh)
+                ) { _ in
+                    self.viewModel.deleteDevice(id: device.id)
+                }
+                return UIMenu(children: [retry])
+            }
             let edit = UIAction(title: L10n.t("home.editAliasGroup"), image: UIImage(systemName: SymbolName.edit)) { _ in
                 self.presentEditAlert(for: device)
             }
