@@ -20,7 +20,7 @@
 | 单元测试 | **549 个用例，0 失败**（Xcode 27.2 / iPhone 17 模拟器，`** TEST SUCCEEDED **`；新增场景指标键回写、目录类型可读名、条件字段不越界与 `AppError` 文案用例） |
 | e2e | **476 通过 / 0 跳过 / 0 失败**（本地与 CI 均为 `PJGoIoT` v0.28.0，fixture；本版未改契约用例） |
 | 模拟器构建 | `** BUILD SUCCEEDED **` |
-| CI | [main run 46229736503](https://github.com/platojobs/codemagic/actions/runs/46229736503) / [tag run 46229741143](https://github.com/platojobs/codemagic/actions/runs/46229741143)，均 success；CI e2e 实际后端 v0.28.0，ownerUserId / presence 硬断言通过 |
+| CI | [main run 46233531673](https://github.com/platojobs/codemagic/actions/runs/46233531673) / [tag run 46233538781](https://github.com/platojobs/codemagic/actions/runs/46233538781)，均 success；CI e2e 实际后端 v0.28.0 |
 | 真机 / 签名 | **未验证**：无真机、无 Apple 开发者账号；BLE、后台任务、APNs 需真机自测 |
 | 上架 | **未上架**：材料已备，无 App Store Connect 上传与审核记录 |
 
