@@ -20,7 +20,7 @@
 | 单元测试 | **544 个用例，0 失败**（Xcode 27.2 / iPhone 17 模拟器，`** TEST SUCCEEDED **`；新增基线不覆盖 pending、共享设备只读拒绝且不产生 push 用例） |
 | e2e | **473 通过 / 0 跳过 / 0 失败**（本地与 CI 均为 `PJGoIoT` v0.27.0，fixture） |
 | 模拟器构建 | `** BUILD SUCCEEDED **` |
-| CI | [main run 46224099194](https://github.com/platojobs/codemagic/actions/runs/46224099194) / [tag run 46224104022](https://github.com/platojobs/codemagic/actions/runs/46224104022)，均 success；CI e2e 实际后端 v0.27.0，presence 硬断言通过 |
+| CI | [main run 46227011319](https://github.com/platojobs/codemagic/actions/runs/46227011319) / [tag run 46227016162](https://github.com/platojobs/codemagic/actions/runs/46227016162)，均 success；CI e2e 实际后端 v0.27.0，presence 硬断言通过 |
 | 真机 / 签名 | **未验证**：无真机、无 Apple 开发者账号；BLE、后台任务、APNs 需真机自测 |
 | 上架 | **未上架**：材料已备，无 App Store Connect 上传与审核记录 |
 
