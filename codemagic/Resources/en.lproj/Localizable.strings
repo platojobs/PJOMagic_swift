@@ -266,6 +266,11 @@
 "home.createInSmart" = "Create in Automation";
 "home.deleteDevice" = "Delete device";
 "home.deleteNote" = "This device will be unbound on the server. If offline or the request fails, it stays marked “Pending unbind” and retries automatically.";
+"home.moveHousehold" = "Move to household";
+"home.moveHousehold.title" = "Choose destination";
+"home.moveHousehold.message" = "The device moves to the destination household and its current room is cleared. You can assign a room there.";
+"home.moveHousehold.done" = "Moved to “%@”";
+"home.moveHousehold.pending" = "Moved locally to “%@”; will sync when online";
 "device.unbind.pending" = "Pending unbind";
 "device.unbind.pendingHint" = "Retries when online";
 "device.unbind.pendingNotice" = "Marked for unbind; will retry when online";

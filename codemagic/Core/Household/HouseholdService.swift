@@ -635,11 +635,46 @@ final class HouseholdService {
         room: Room?,
         completion: @escaping (AssignmentResult) -> Void
     ) {
-        let current = currentHousehold()
-        let householdID = current?.id ?? device.householdID
-        let householdRemoteID = current?.remoteID ?? device.remoteHouseholdID
+        assignDevice(
+            device,
+            household: currentHousehold(),
+            room: room,
+            revertOnTerminalFailure: false,
+            completion: completion
+        )
+    }
+
+    /// 把设备迁移到指定家庭；房间随家庭变更清空，需在新家庭重新分配。
+    func moveDevice(
+        _ device: SavedDevice,
+        to household: Household,
+        completion: @escaping (AssignmentResult) -> Void
+    ) {
+        assignDevice(
+            device,
+            household: household,
+            room: nil,
+            revertOnTerminalFailure: true,
+            completion: completion
+        )
+    }
+
+    private func assignDevice(
+        _ device: SavedDevice,
+        household: Household?,
+        room: Room?,
+        revertOnTerminalFailure: Bool,
+        completion: @escaping (AssignmentResult) -> Void
+    ) {
+        let householdID = household?.id ?? device.householdID
+        let householdRemoteID = household?.remoteID ?? device.remoteHouseholdID
         let roomRemoteID = room?.remoteID
         let roomHouseholdMatches = room.map { $0.householdID == nil || $0.householdID == householdID } ?? true
+        // 终态失败（403 / 404）时回滚本机归属，避免设备从当前家庭静默消失。
+        let previousHouseholdID = device.householdID
+        let previousRoomID = device.roomID
+        let previousRemoteRoomID = device.remoteRoomID
+        let previousRemoteHouseholdID = device.remoteHouseholdID
 
         do {
             try deviceStore.setAssignment(
@@ -705,8 +740,17 @@ final class HouseholdService {
                         errorMessage: L10n.t("household.assignment.pending")
                     ))
                 } else {
-                    // 403 / 404 属终态：移除队列并给出可读提示，避免无限重试。
+                    // 403 / 404 属终态：移除队列、回滚本机归属，并给出可读提示，避免无限重试。
                     try? self.pendingStore.remove(deviceID: device.id)
+                    if revertOnTerminalFailure {
+                        try? self.deviceStore.setAssignment(
+                            id: device.id,
+                            householdID: previousHouseholdID,
+                            roomID: previousRoomID,
+                            remoteRoomID: previousRemoteRoomID,
+                            remoteHouseholdID: previousRemoteHouseholdID
+                        )
+                    }
                     self.metadataStore.lastAssignmentError = error.userMessage
                     completion(AssignmentResult(reported: false, errorMessage: error.userMessage))
                 }

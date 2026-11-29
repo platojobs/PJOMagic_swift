@@ -17,6 +17,8 @@ final class HomeDashboardViewModel {
     var onChange: (() -> Void)?
     /// 解绑结果：界面据此提示「已解绑」或「待解绑，联网后自动重试」。
     var onUnbindResult: ((DeviceUnbindOutcome) -> Void)?
+    /// 跨家庭迁移结果：目标家庭名 + 服务端上报结果。
+    var onMoveHouseholdResult: ((String, AssignmentResult) -> Void)?
 
     private let bluetooth: BluetoothServicing
     private let savedDeviceStore: SavedDeviceStore
@@ -437,6 +439,32 @@ final class HomeDashboardViewModel {
             }
             self.reload()
         }
+        reload()
+    }
+
+    /// 可迁移到的家庭：排除设备当前家庭；个人家庭对未归属设备不提供（等价于不变）。
+    func moveTargetHouseholds(for device: SavedDevice) -> [Household] {
+        households.filter { household in
+            if let current = device.householdID, household.id == current { return false }
+            if device.householdID == nil, household.isPersonal { return false }
+            return true
+        }
+    }
+
+    func moveDevice(id: UUID, toHouseholdID householdID: UUID) {
+        guard let device = devices.first(where: { $0.id == id }),
+              let target = households.first(where: { $0.id == householdID }),
+              let householdService
+        else { return }
+        householdService.moveDevice(device, to: target) { [weak self] result in
+            guard let self else { return }
+            if let message = result.errorMessage {
+                self.lastNotice = message
+            }
+            self.reload()
+            self.onMoveHouseholdResult?(target.name, result)
+        }
+        // 先落本机：设备立刻从当前家庭列表消失，服务端失败由归属队列重试。
         reload()
     }
 

@@ -45,6 +45,8 @@ final class HomeViewModel {
     private let ruleAlertCoordinator: RuleAlertCoordinator?
     /// 服务端场景执行引擎（离线 / RSSI 条件）。
     private let sceneEngine: SceneEngine?
+    /// 保存设备时归入当前家庭；共享家庭里保存不会落到「未归属」而消失。
+    private let householdService: HouseholdService?
     /// 超过该时长未再次出现的设备视为已离开扫描范围，用于触发「断开」规则。
     private let staleInterval: TimeInterval
 
@@ -67,6 +69,7 @@ final class HomeViewModel {
         ruleEvaluator: RuleEvaluator,
         ruleAlertCoordinator: RuleAlertCoordinator? = nil,
         sceneEngine: SceneEngine? = nil,
+        householdService: HouseholdService? = nil,
         staleInterval: TimeInterval = 10
     ) {
         self.bluetooth = bluetooth
@@ -78,6 +81,7 @@ final class HomeViewModel {
         self.ruleEvaluator = ruleEvaluator
         self.ruleAlertCoordinator = ruleAlertCoordinator
         self.sceneEngine = sceneEngine
+        self.householdService = householdService
         self.staleInterval = staleInterval
     }
 
@@ -176,6 +180,12 @@ final class HomeViewModel {
                 advertisedNamePatch: .set(row.name)
             )
             try savedDeviceStore.upsert(device)
+            // 共享家庭里保存立即归入当前家庭；否则未归属设备会从当前家庭列表消失。
+            if let householdService,
+               let current = householdService.currentHousehold(),
+               !current.isPersonal {
+                householdService.assignDevice(device, room: nil) { _ in }
+            }
             savedDevices = try savedDeviceStore.fetchAll()
             if var live = liveDevices[row.peripheralID] {
                 live.isSaved = true

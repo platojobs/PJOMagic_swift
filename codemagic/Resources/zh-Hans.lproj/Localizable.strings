@@ -266,6 +266,11 @@
 "home.createInSmart" = "去智能页创建";
 "home.deleteDevice" = "删除设备";
 "home.deleteNote" = "将从云端解绑该设备；离线或失败时先标记「待解绑」，联网后自动重试。";
+"home.moveHousehold" = "移入家庭";
+"home.moveHousehold.title" = "选择目标家庭";
+"home.moveHousehold.message" = "设备会移到目标家庭并清空当前房间；可在目标家庭重新分配房间。";
+"home.moveHousehold.done" = "已移入「%@」";
+"home.moveHousehold.pending" = "已在本机移入「%@」，联网后同步";
 "device.unbind.pending" = "待解绑";
 "device.unbind.pendingHint" = "联网后自动重试";
 "device.unbind.pendingNotice" = "已标记待解绑，联网后自动重试";

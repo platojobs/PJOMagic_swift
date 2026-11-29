@@ -194,6 +194,88 @@ final class HouseholdTests: XCTestCase {
         XCTAssertEqual(api.patches.last?.roomRemoteID, "", "空串 = 清除房间归属")
     }
 
+    func testMoveDeviceToAnotherHouseholdClearsRoom() throws {
+        let personal = makeHousehold(name: "我的家", personal: true, role: .owner)
+        let shared = makeHousehold(name: "共享家", personal: false, role: .member)
+        try householdStore.upsert(personal)
+        try householdStore.upsert(shared)
+        metadata.currentHouseholdRemoteID = personal.remoteID
+        let room = Room(
+            name: "客厅",
+            sortOrder: 1,
+            remoteID: "remote-living",
+            householdID: personal.id,
+            syncState: .synced
+        )
+        try roomStore.upsert(room)
+        let device = makeDevice(roomID: room.id, householdID: personal.id)
+        try deviceStore.upsert(device)
+
+        var result: AssignmentResult?
+        service.moveDevice(device, to: shared) { result = $0 }
+
+        XCTAssertEqual(result?.reported, true)
+        let moved = try XCTUnwrap(deviceStore.fetch(id: device.id))
+        XCTAssertEqual(moved.householdID, shared.id)
+        XCTAssertNil(moved.roomID, "跨家庭迁移必须清空原房间")
+        XCTAssertEqual(api.patches.last?.householdRemoteID, shared.remoteID)
+        XCTAssertEqual(api.patches.last?.roomRemoteID, "", "清空房间用空串")
+        XCTAssertTrue(try pendingStore.fetchAll().isEmpty)
+    }
+
+    func testMoveDeviceOfflineKeepsLocalHouseholdAndPendingRetry() throws {
+        let personal = makeHousehold(name: "我的家", personal: true, role: .owner)
+        let shared = makeHousehold(name: "共享家", personal: false, role: .member)
+        try householdStore.upsert(personal)
+        try householdStore.upsert(shared)
+        metadata.currentHouseholdRemoteID = personal.remoteID
+        let device = makeDevice(roomID: nil, householdID: personal.id)
+        try deviceStore.upsert(device)
+
+        api.patchError = .failure(.network("offline"))
+        var first: AssignmentResult?
+        service.moveDevice(device, to: shared) { first = $0 }
+
+        XCTAssertEqual(first?.reported, false)
+        XCTAssertEqual(try deviceStore.fetch(id: device.id)?.householdID, shared.id, "本机先落目标家庭")
+        XCTAssertEqual(try pendingStore.fetchAll().count, 1)
+
+        api.patchError = nil
+        var flushed = false
+        service.flushPendingAssignments(token: "token-a") { flushed = true }
+        XCTAssertTrue(flushed)
+        XCTAssertTrue(try pendingStore.fetchAll().isEmpty)
+        XCTAssertEqual(try deviceStore.fetch(id: device.id)?.householdID, shared.id)
+    }
+
+    func testMoveDeviceForbiddenRevertsLocalHousehold() throws {
+        let personal = makeHousehold(name: "我的家", personal: true, role: .owner)
+        let shared = makeHousehold(name: "共享家", personal: false, role: .member)
+        try householdStore.upsert(personal)
+        try householdStore.upsert(shared)
+        metadata.currentHouseholdRemoteID = personal.remoteID
+        let room = Room(
+            name: "客厅",
+            sortOrder: 1,
+            remoteID: "remote-living",
+            householdID: personal.id,
+            syncState: .synced
+        )
+        try roomStore.upsert(room)
+        let device = makeDevice(roomID: room.id, householdID: personal.id)
+        try deviceStore.upsert(device)
+
+        api.patchError = .forbidden
+        var result: AssignmentResult?
+        service.moveDevice(device, to: shared) { result = $0 }
+
+        XCTAssertEqual(result?.errorMessage, L10n.t("household.forbidden"))
+        let reverted = try XCTUnwrap(deviceStore.fetch(id: device.id))
+        XCTAssertEqual(reverted.householdID, personal.id, "终态失败回滚家庭，设备不能静默消失")
+        XCTAssertEqual(reverted.roomID, room.id, "房间一并回滚")
+        XCTAssertTrue(try pendingStore.fetchAll().isEmpty)
+    }
+
     // MARK: - 家庭切换
 
     func testSwitchHouseholdLimitsVisibleRooms() throws {

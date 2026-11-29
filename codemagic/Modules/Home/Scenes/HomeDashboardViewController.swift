@@ -122,6 +122,16 @@ final class HomeDashboardViewController: UIViewController {
                 ToastView.show(L10n.t("device.unbind.pendingNotice"), kind: .info, in: self)
             }
         }
+        viewModel.onMoveHouseholdResult = { [weak self] name, result in
+            guard let self else { return }
+            if let message = result.errorMessage {
+                ToastView.show(message, kind: .failure, in: self)
+            } else if result.reported {
+                ToastView.show(L10n.f("home.moveHousehold.done", name), kind: .success, in: self)
+            } else {
+                ToastView.show(L10n.f("home.moveHousehold.pending", name), kind: .info, in: self)
+            }
+        }
         viewModel.reload()
         LaunchMetrics.mark("home-data-ready")
     }
@@ -548,7 +558,8 @@ final class HomeDashboardViewController: UIViewController {
             settingsStore: environment.settingsStore,
             ruleEvaluator: RuleEvaluator(),
             ruleAlertCoordinator: environment.ruleAlertCoordinator,
-            sceneEngine: environment.sceneEngine
+            sceneEngine: environment.sceneEngine,
+            householdService: environment.householdService
         )
         let scanner = HomeViewController(viewModel: scanViewModel)
         scanner.title = L10n.t("home.scan.action")
@@ -652,6 +663,23 @@ final class HomeDashboardViewController: UIViewController {
         ) { [weak self] _ in
             self?.viewModel.moveDevice(id: device.id, to: nil)
         })
+        sheet.addAction(UIAlertAction(title: L10n.t("common.cancel"), style: .cancel))
+        presentSheet(sheet, source: view)
+    }
+
+    private func presentMoveHouseholdSheet(for device: SavedDevice) {
+        let targets = viewModel.moveTargetHouseholds(for: device)
+        guard !targets.isEmpty else { return }
+        let sheet = UIAlertController(
+            title: L10n.t("home.moveHousehold.title"),
+            message: L10n.t("home.moveHousehold.message"),
+            preferredStyle: .actionSheet
+        )
+        for household in targets {
+            sheet.addAction(UIAlertAction(title: household.name, style: .default) { [weak self] _ in
+                self?.viewModel.moveDevice(id: device.id, toHouseholdID: household.id)
+            })
+        }
         sheet.addAction(UIAlertAction(title: L10n.t("common.cancel"), style: .cancel))
         presentSheet(sheet, source: view)
     }
@@ -981,7 +1009,18 @@ extension HomeDashboardViewController: UICollectionViewDelegate {
             let move = UIAction(title: L10n.t("room.moveTitle"), image: UIImage(systemName: "square.grid.2x2")) { _ in
                 self.presentMoveSheet(for: device)
             }
-            return UIMenu(children: [detail, move, edit, delete])
+            var children: [UIMenuElement] = [detail, move]
+            if !self.viewModel.moveTargetHouseholds(for: device).isEmpty {
+                let moveHousehold = UIAction(
+                    title: L10n.t("home.moveHousehold"),
+                    image: UIImage(systemName: "house")
+                ) { _ in
+                    self.presentMoveHouseholdSheet(for: device)
+                }
+                children.append(moveHousehold)
+            }
+            children.append(contentsOf: [edit, delete])
+            return UIMenu(children: children)
         }
     }
 }
