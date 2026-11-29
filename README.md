@@ -13,12 +13,12 @@
 
 | 项 | 结果 |
 | --- | --- |
-| 版本 | **v0.31.23**（`MARKETING_VERSION 0.31.23`，`CURRENT_PROJECT_VERSION 64`，tag `v0.31.23`） |
-| 本版主题 | 接入后端 v0.30.0 / 契约 0.25.0 归属增量修复：`user_device` 增量按 `householdId` / `roomId` 重新分桶，设备被移出家庭时旧成员从当前列表移除（共享占位硬删，不写 tombstone）；区分显式 `null` 与字段缺省；归属更新不覆盖待解绑 / 待迁移 / pending 三态；同步写入后首页自动重读；e2e pin 升 v0.30.0 并补旧成员定向快照、归属、`updatedAt` / `serverSeq` 推进与 seq 单调断言 |
+| 版本 | **v0.31.24**（`MARKETING_VERSION 0.31.24`，`CURRENT_PROJECT_VERSION 65`，tag `v0.31.24`） |
+| 本版主题 | 补前台周期同步：与 Android 对齐 15 分钟，回前台立即补一次并重启，退后台即停；复用 `syncIfNeeded` 单一入口；低电量 / 系统后台刷新关闭时降级为仅回前台同步；连续 3 次可重试失败才在「我的」页提示数据可能过期（静默退避）；被移出可见家庭的共享占位硬删但保留本地读数，重新可见时按同一设备 id 接回历史 |
 | 五模块 | 首页 / 智能 / 产品 / 市场 / 我的；设备管理并入首页，规则与场景集中在「智能」 |
-| 核心能力 | BLE 扫描 / 连接 / 四特征读数采集、服务端类型目录、1h–30d 图表、家庭与房间、跨家庭设备迁移、解散家庭、设备基线同步、ownerUserId 归属与共享只读、真实解绑与同步、推送注册、中英双语与动态字体 |
-| 单元测试 | **565 个用例，0 失败**（Xcode 27.2 / iPhone 17 模拟器，`** TEST SUCCEEDED **`；新增归属增量重新分桶、不可见共享占位不落地 / 硬删、显式 `null` 清归属、待解绑与 pending 三态保护用例） |
-| e2e | **493 通过 / 0 跳过 / 0 失败**（本地与 CI 均为 `PJGoIoT` v0.30.0，fixture；新增旧成员定向归属快照、新家庭归属、`updatedAt` / `serverSeq` 推进与 seq 严格单调断言） |
+| 核心能力 | BLE 扫描 / 连接 / 四特征读数采集、服务端类型目录、1h–30d 图表、家庭与房间、跨家庭设备迁移、解散家庭、设备基线同步、前台 15 分钟周期同步、ownerUserId 归属与共享只读、真实解绑与同步、推送注册、中英双语与动态字体 |
+| 单元测试 | **571 个用例，0 失败**（Xcode 27.2 / iPhone 17 模拟器，`** TEST SUCCEEDED **`；新增前台 15 分钟周期 / 退后台停 / 回前台补一次、省电与后台刷新降级、连续失败阈值、`syncDidApplyChanges` 通知、硬删后历史接回用例） |
+| e2e | **493 通过 / 0 跳过 / 0 失败**（本地与 CI 均为 `PJGoIoT` v0.30.0，fixture；覆盖旧成员定向归属快照、新家庭归属、`updatedAt` / `serverSeq` 推进与 seq 严格单调，即前台周期拉取所走的同一条增量入口） |
 | 模拟器构建 | `** BUILD SUCCEEDED **` |
 | CI | [main run 46240527991](https://github.com/platojobs/codemagic/actions/runs/46240527991) / [tag run 46240537445](https://github.com/platojobs/codemagic/actions/runs/46240537445)，均 success；CI e2e 实际后端 v0.30.0 |
 | 真机 / 签名 | **未验证**：无真机、无 Apple 开发者账号；BLE、后台任务、APNs 需真机自测 |
@@ -158,4 +158,4 @@ e2e 默认端口 8080，被占用回退 18080，也可 `E2E_PORT=18080`；后端
 | [docs/app-privacy.md](docs/app-privacy.md) | `PrivacyInfo.xcprivacy` 与代码位置逐项对照，含必需理由 API |
 | [codemagic/Resources/PrivacyInfo.xcprivacy](codemagic/Resources/PrivacyInfo.xcprivacy) | 实际打包进 App 的隐私清单 |
 
-当前版本 `v0.31.23`（build 64），未上传 App Store Connect、无审核记录。
+当前版本 `v0.31.24`（build 65），未上传 App Store Connect、无审核记录。

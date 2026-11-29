@@ -1,10 +1,12 @@
 import BackgroundTasks
 import UIKit
 
-/// 后台同步：注册 `BGAppRefreshTask`，并在前后台切换时触发同步。
+/// 前后台同步协调：前台周期拉取 + 后台刷新任务。
 ///
-/// - 前台：`sceneDidBecomeActive` 调用 `syncOnForeground()`，按 120 秒节流；
-/// - 后台：`sceneDidEnterBackground` 提交后台刷新任务，系统择机执行；
+/// - 前台：`sceneDidBecomeActive` 调用 `syncOnForeground()`，立即补一次并按 15 分钟周期拉取；
+///   周期触发复用 `SyncEngine.syncIfNeeded`，与手动 / 前台激活共用同一条合并与退避链路。
+/// - 后台：`sceneDidEnterBackground` 停掉前台周期并提交后台刷新任务，系统择机执行；
+/// - 低电量模式或系统后台刷新被关闭时只保留回前台的即时同步，不维持周期（省电降级）。
 /// - 任务到期或失败都会 `setTaskCompleted`，不会悬挂后台任务。
 final class SyncCoordinator {
     static let shared = SyncCoordinator()
@@ -12,19 +14,29 @@ final class SyncCoordinator {
 
     private var engine: SyncEngine?
     private var isRegistered = false
+    private var constraintObservers: [NSObjectProtocol] = []
+
+    private lazy var foregroundScheduler = ForegroundSyncScheduler(
+        shouldRunPeriodic: { [weak self] in self?.canRunPeriodicForegroundSync ?? false },
+        trigger: { [weak self] trigger in self?.handleForegroundTrigger(trigger) }
+    )
 
     private init() {}
 
     func configure(engine: SyncEngine) {
         self.engine = engine
         registerBackgroundTask()
+        observeForegroundConstraints()
     }
 
+    /// 回到前台：立即补一次，并重启 15 分钟周期（受省电 / 后台刷新开关约束）。
     func syncOnForeground() {
-        engine?.syncIfNeeded()
+        foregroundScheduler.foregroundDidBecomeActive()
     }
 
     func scheduleBackgroundSync() {
+        // 进入后台先停前台周期，避免留下无效定时器。
+        foregroundScheduler.backgroundDidEnter()
         guard engine != nil else { return }
         let request = BGAppRefreshTaskRequest(identifier: Self.taskIdentifier)
         request.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
@@ -36,6 +48,61 @@ final class SyncCoordinator {
     }
 
     // MARK: - Private
+
+    /// 周期同步只在「前台 active + 非低电量 + 系统允许后台刷新」时维持。
+    /// 任一条件不满足都降级为「只在回到前台时同步一次」，不强行唤醒。
+    private var canRunPeriodicForegroundSync: Bool {
+        guard UIApplication.shared.applicationState == .active else { return false }
+        guard !ProcessInfo.processInfo.isLowPowerModeEnabled else { return false }
+        return UIApplication.shared.backgroundRefreshStatus != .denied
+    }
+
+    private func handleForegroundTrigger(_ trigger: ForegroundSyncScheduler.Trigger) {
+        guard let engine else { return }
+        switch trigger {
+        case .resume:
+            // 首次前台同步仍走原流程：没有会话时会创建匿名账号。
+            engine.syncIfNeeded()
+        case .periodic:
+            // 周期同步只对已登录会话生效，不在后台 / 周期里凭空建号。
+            guard engine.hasSession else { return }
+            engine.syncIfNeeded(minimumInterval: 0)
+        }
+    }
+
+    private func observeForegroundConstraints() {
+        guard constraintObservers.isEmpty else { return }
+        let center = NotificationCenter.default
+        constraintObservers.append(center.addObserver(
+            forName: .NSProcessInfoPowerStateDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.foregroundScheduler.constraintsDidChange()
+        })
+        constraintObservers.append(center.addObserver(
+            forName: UIApplication.backgroundRefreshStatusDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.foregroundScheduler.constraintsDidChange()
+        })
+        // 覆盖控制中心 / 来电等 willResignActive → didBecomeActive 的短暂离场。
+        constraintObservers.append(center.addObserver(
+            forName: UIApplication.willResignActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.foregroundScheduler.backgroundDidEnter()
+        })
+        constraintObservers.append(center.addObserver(
+            forName: UIApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.foregroundScheduler.constraintsDidChange()
+        })
+    }
 
     private func registerBackgroundTask() {
         guard !isRegistered else { return }

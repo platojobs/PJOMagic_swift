@@ -1174,6 +1174,10 @@ final class SyncEngineTests: XCTestCase {
         let shared = makeHousehold(name: "共享家", personal: false, role: .member, memberCount: 2)
         let device = makeSharedDevice(externalID: "EXT-REMOVED", household: shared)
         try savedDeviceStore.upsert(device)
+        // 本地读数按服务端设备 id 关联：硬删设备行时必须保留，便于重新拥有时接回历史。
+        let reading = DeviceReading(deviceID: device.id, metric: .temperatureCelsius, value: 21, unit: "℃")
+        try readingsStore.insert(reading)
+        try readingsStore.markSynced(ids: [reading.id])
 
         let householdAPI = FakeHouseholdAPI()
         let service = try makeHouseholdService(householdAPI, households: [personal, shared], current: shared)
@@ -1227,6 +1231,47 @@ final class SyncEngineTests: XCTestCase {
             "设备不再出现在任何列表（个人家庭也不再兜底展示）"
         )
         XCTAssertEqual(engine.status.pendingCount, 0)
+        XCTAssertEqual(
+            try readingsStore.fetchRecent(deviceID: device.id, metric: .temperatureCelsius).count,
+            1,
+            "硬删设备行保留本地读数"
+        )
+
+        // 之后设备重新进入可见家庭：同一服务端设备 id 落地，本地历史自动接回。
+        householdAPI.myDevices = []
+        api.changesPages = [.success(SyncChangesPage(
+            changes: [makeChange(
+                payload: makeRemote(
+                    id: device.id.uuidString,
+                    externalID: device.externalID,
+                    alias: "",
+                    advertisedName: device.advertisedName,
+                    group: device.groupName,
+                    updatedAt: updatedAt.addingTimeInterval(10),
+                    platform: device.platform,
+                    ownerUserID: "owner-user",
+                    householdID: personal.remoteID,
+                    hasHouseholdField: true,
+                    serverSeq: 22
+                ),
+                op: "upsert",
+                entity: "user_device"
+            )],
+            nextCursor: 22,
+            hasMore: false
+        ))]
+        guard case .success = try XCTUnwrap(runSync(engine)) else {
+            return XCTFail("设备重新可见后应同步成功")
+        }
+
+        let restored = try XCTUnwrap(savedDeviceStore.fetch(id: device.id), "重新落地同一设备 id")
+        XCTAssertEqual(restored.id, device.id)
+        XCTAssertEqual(restored.householdID, personal.id)
+        XCTAssertEqual(
+            try readingsStore.fetchRecent(deviceID: device.id, metric: .temperatureCelsius).count,
+            1,
+            "重新拥有后本地历史仍可读取"
+        )
     }
 
     /// 显式 `householdId: null` 与旧后端缺省不同：本人设备应清空归属，而不是留在旧家庭。
@@ -1411,6 +1456,62 @@ final class SyncEngineTests: XCTestCase {
         XCTAssertEqual(stored.updatedAt, device.updatedAt, "不推进本地 updatedAt")
         XCTAssertTrue(engine.status.lastConflictMessages.isEmpty, "归属变化不误报内容冲突")
         XCTAssertEqual(engine.status.pendingCount, 1)
+    }
+
+    // MARK: - v0.31.24：前台周期同步与静默降级
+
+    /// 自动同步连续可重试失败达到阈值才降级提示；一次成功即清零。
+    func testConsecutiveRetryableFailuresExposeDegradedStatusThenResetOnSuccess() throws {
+        api.changesPages = [
+            .failure(.network("offline")),
+            .failure(.network("offline")),
+            .failure(.network("offline")),
+        ]
+        let engine = makeEngine()
+        for _ in 0..<3 {
+            _ = runSync(engine)
+        }
+
+        XCTAssertEqual(engine.status.consecutiveFailures, 3)
+        XCTAssertTrue(engine.status.isSyncDegraded, "连续 3 次失败才提示降级")
+        XCTAssertFalse(engine.status.needsRelogin, "普通网络失败不要求重新登录")
+
+        api.changesPages = [.success(SyncChangesPage())]
+        _ = runSync(engine)
+        XCTAssertEqual(engine.status.consecutiveFailures, 0, "成功一次即清零")
+        XCTAssertFalse(engine.status.isSyncDegraded)
+    }
+
+    /// 周期同步与前台同步共用同一入口：拉取写入后广播，首页据此自行重读。
+    func testPullWritePostsSyncDidApplyChangesNotification() throws {
+        let remote = makeRemote(
+            id: UUID().uuidString,
+            externalID: "EXT-NOTIFY",
+            alias: "通知灯",
+            advertisedName: "通知灯",
+            updatedAt: Date(timeIntervalSince1970: 1_700_000_300)
+        )
+        api.changesPages = [.success(SyncChangesPage(
+            changes: [makeChange(payload: remote, op: "upsert")],
+            nextCursor: 1,
+            hasMore: false
+        ))]
+
+        let posted = expectation(forNotification: .syncDidApplyChanges, object: nil)
+        let engine = makeEngine()
+        guard case .success = try XCTUnwrap(runSync(engine)) else {
+            return XCTFail("周期同步应成功")
+        }
+        wait(for: [posted], timeout: 1)
+    }
+
+    /// 已登录会话判定：周期同步只在有 token 时维持。
+    func testHasSessionReflectsStoredToken() {
+        let engine = makeEngine()
+        XCTAssertFalse(engine.hasSession)
+
+        tokenStore.session = AnonymousSession(userID: "user-1", token: "token-1")
+        XCTAssertTrue(engine.hasSession)
     }
 
     // MARK: - Helpers

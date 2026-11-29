@@ -153,8 +153,15 @@ final class ProfileViewModel {
     }
 
     /// 降级说明：网络/后端不可用时本地功能不受影响；登录失效时说明换号后果。
+    /// 自动同步连续失败达到阈值后才提示「数据可能不是最新」，单次失败保持静默。
     var syncDegradationText: String {
         var lines: [String] = []
+        if syncStatus.isSyncDegraded {
+            lines.append(L10n.f(
+                "sync.degradedHint",
+                String(describing: syncStatus.consecutiveFailures)
+            ))
+        }
         if syncStatus.needsRelogin {
             lines.append(L10n.t("sync.reloginNote"))
         }

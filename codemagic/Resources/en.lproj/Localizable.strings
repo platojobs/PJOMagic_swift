@@ -745,6 +745,7 @@
 "sync.noPending" = "Nothing pending";
 "sync.notSyncedMessage" = "Not synced yet. Tap Sync now or return to the foreground to sync automatically.";
 "sync.notSyncedYet" = "Not synced yet";
+"sync.degradedHint" = "Sync has failed %@ times in a row; some data may be out of date. It retries automatically when the network recovers, and local features keep working.";
 "sync.offlineNote" = "When offline or when the backend is unavailable, sync fails automatically and pending records are kept. On recovery, foreground transitions or background tasks retry; local features are unaffected.";
 "sync.pendingCount" = "%@ items";
 "sync.purgeReadings" = "Local cleanup: deleted %@ readings older than 7 days";

@@ -35,6 +35,23 @@ final class SyncEngine {
         var needsRelogin: Bool = false
         /// 会话到期时间（服务端 180 天 TTL）；仅用于「我的」页只读展示。
         var sessionExpiresAt: Date?
+        /// 自动同步连续可重试失败次数；成功后清零。
+        var consecutiveFailures: Int = 0
+
+        /// 连续失败达到阈值才在「我的」页降级提示，避免一次网络抖动就打扰用户。
+        var isSyncDegraded: Bool {
+            consecutiveFailures >= SyncEngine.degradedFailureThreshold
+        }
+    }
+
+    /// 连续失败阈值：按 15 分钟周期约等于 45 分钟，足以排除瞬时抖动；
+    /// 期间引擎按 30 秒→5 分钟静默退避，不会连续打点。
+    static let degradedFailureThreshold = 3
+
+    /// 是否已有可用会话（匿名 token）。前台周期同步只在已登录后维持；
+    /// 首个前台同步仍会按原流程创建匿名账号。
+    var hasSession: Bool {
+        tokenStore.load() != nil
     }
 
     private(set) var status = Status()
@@ -106,6 +123,7 @@ final class SyncEngine {
         status.isSyncing = isSyncing
         status.needsRelogin = metadataStore.reloginRequired
         status.sessionExpiresAt = metadataStore.sessionExpiresAt
+        status.consecutiveFailures = retryFailureCount
     }
 
     /// 前后台切换触发：距上次同步不足 `minimumInterval` 时直接跳过。
@@ -617,7 +635,8 @@ final class SyncEngine {
                existing.syncState == .synced, householdFieldPresent, targetHouseholdID == nil,
                remote.householdID != existing.remoteHouseholdID || existing.householdID != nil {
                 try deviceStore.deleteSharedPlaceholder(id: existing.id)
-                try readingsStore.deleteAll(deviceID: existing.id)
+                // 保留本地读数：它们按服务端设备 id 归属，设备重新进入可见家庭时
+                // 会以同一个 id 重新落地并自动接回历史；7 天保留清理会兜住存储。
                 pulled += 1
                 continue
             }
