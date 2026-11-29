@@ -27,6 +27,7 @@ final class HouseholdTests: XCTestCase {
         defaultsSuiteName = suiteName
         defaults = UserDefaults(suiteName: suiteName)
         metadata = SyncMetadataStore(defaults: defaults)
+        metadata.userID = "me-user"
         api = FakeHouseholdAPI()
         service = HouseholdService(
             api: api,
@@ -1030,6 +1031,7 @@ final class HouseholdTests: XCTestCase {
                 clientID: "other-client",
                 platform: device.platform,
                 externalID: device.externalID,
+                ownerUserID: "me-user",
                 alias: "云端别名",
                 group: "云端分组",
                 householdID: personal.remoteID,
@@ -1066,13 +1068,38 @@ final class HouseholdTests: XCTestCase {
         metadata.currentHouseholdRemoteID = personal.remoteID
         let externalID = UUID().uuidString.uppercased()
         let later = Date(timeIntervalSince1970: 1_700_003_000)
+        // 迁移默认值（旧行默认本人）必须能被服务端事实覆盖为共享。
+        let migrated = SavedDevice(
+            peripheralID: UUID(),
+            platform: "ble",
+            externalID: externalID,
+            advertisedName: "别人家的灯",
+            createdAt: later,
+            updatedAt: later,
+            syncState: .synced
+        )
+        try deviceStore.upsert(migrated)
+        let otherExternalID = UUID().uuidString.uppercased()
         api.myDevices = [
             RemoteDevice(
                 id: UUID().uuidString,
                 clientID: "other-client",
                 platform: "ble",
                 externalID: externalID,
+                ownerUserID: "other-user",
                 alias: "别人家的灯",
+                householdID: nil,
+                roomID: nil,
+                serverLastSeenAt: later,
+                updatedAt: later
+            ),
+            RemoteDevice(
+                id: UUID().uuidString,
+                clientID: "other-client",
+                platform: "ble",
+                externalID: otherExternalID,
+                ownerUserID: "other-user",
+                alias: "另一个共享灯",
                 householdID: nil,
                 roomID: nil,
                 serverLastSeenAt: later,
@@ -1082,7 +1109,9 @@ final class HouseholdTests: XCTestCase {
 
         service.refreshDevices()
 
-        let inserted = try XCTUnwrap(try deviceStore.fetch(platform: "ble", externalID: externalID))
+        XCTAssertFalse(try XCTUnwrap(try deviceStore.fetch(id: migrated.id)).isOwned,
+                       "迁移默认本人被 ownerUserId 事实覆盖为共享")
+        let inserted = try XCTUnwrap(try deviceStore.fetch(platform: "ble", externalID: otherExternalID))
         XCTAssertFalse(inserted.isOwned, "本地从未创建过的远端设备按共享只读落地")
         XCTAssertEqual(inserted.syncState, .synced)
         XCTAssertEqual(inserted.aliasPatch, .absent)
@@ -1094,7 +1123,8 @@ final class HouseholdTests: XCTestCase {
         XCTAssertTrue(api.patches.isEmpty, "拒绝后不发 PATCH")
     }
 
-    func testRefreshDevicesTreatsOwnClientDeviceAsOwned() throws {
+    /// 重装后本地库为空、只从基线拉回自己的设备：必须按 ownerUserId 判定本人可编辑。
+    func testReinstallBaselineRestoresOwnDeviceAsEditable() throws {
         let personal = makeHousehold(name: "我的家", personal: true, role: .owner)
         try householdStore.upsert(personal)
         metadata.currentHouseholdRemoteID = personal.remoteID
@@ -1103,9 +1133,11 @@ final class HouseholdTests: XCTestCase {
         api.myDevices = [
             RemoteDevice(
                 id: UUID().uuidString,
-                clientID: metadata.clientID,
+                // 重装后 clientId 必然不同，归属只能依赖 ownerUserId。
+                clientID: "another-install-client",
                 platform: "ble",
                 externalID: externalID,
+                ownerUserID: "me-user",
                 alias: "我的灯",
                 householdID: personal.remoteID,
                 roomID: nil,
@@ -1116,7 +1148,8 @@ final class HouseholdTests: XCTestCase {
         service.refreshDevices()
 
         let inserted = try XCTUnwrap(try deviceStore.fetch(platform: "ble", externalID: externalID))
-        XCTAssertTrue(inserted.isOwned, "本机 clientId 写入的设备视为本人所有")
+        XCTAssertTrue(inserted.isOwned, "ownerUserId 等于当前用户即本人所有，重装后不被误判共享")
+        XCTAssertTrue(inserted.canEdit, "本人设备可编辑，不出现只读")
     }
 
     private func makeHousehold(

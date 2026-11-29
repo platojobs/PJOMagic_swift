@@ -568,7 +568,7 @@ final class SyncEngine {
             guard let existing else {
                 var local = remote.makeLocalDevice()
                 // 变更实体 id 前缀是设备 owner 的 userId：只认本人行，其余按家庭共享只读。
-                local.isOwned = isOwned(entityID: change.entityID)
+                if let owned = ownershipFact(remote) { local.isOwned = owned }
                 applyAssignment(remote, to: &local)
                 try deviceStore.upsert(local)
                 pulled += 1
@@ -955,9 +955,12 @@ final class SyncEngine {
     // MARK: - Merge
 
     /// 设备变更实体 id 形如 `<ownerUserId>:<platform>:<externalId>`；前缀匹配当前用户才是本人设备。
-    private func isOwned(entityID: String) -> Bool {
-        guard let userID = metadataStore.userID, !userID.isEmpty else { return false }
-        return entityID.hasPrefix("\(userID):")
+    /// 契约 0.23.0 的 `ownerUserId` 是唯一归属事实：等于当前登录 userId 才是本人设备。
+    /// userId 或字段缺失（老后端）时返回 nil，调用方保留本地已有归属。
+    private func ownershipFact(_ remote: RemoteDevice) -> Bool? {
+        guard let userID = metadataStore.userID, !userID.isEmpty,
+              !remote.ownerUserID.isEmpty else { return nil }
+        return remote.ownerUserID == userID
     }
 
     /// 把云端字段合并到本地行，保留本地主键 / CoreBluetooth 标识符。
@@ -983,6 +986,9 @@ final class SyncEngine {
             merged.markedAt = nil
         case .set(let date):
             merged.markedAt = date
+        }
+        if let owned = ownershipFact(remote) {
+            merged.isOwned = owned
         }
         merged.updatedAt = max(local.updatedAt, remote.updatedAt)
         if remote.hasLastSeenAtField {

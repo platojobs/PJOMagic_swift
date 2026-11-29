@@ -193,7 +193,8 @@ private func madeDevice(
     updatedAt: Date,
     deleted: Bool = false,
     deviceType: String? = nil,
-    markedAt: Any? = nil
+    markedAt: Any? = nil,
+    ownerUserId: String? = nil
 ) -> [String: Any] {
     var device: [String: Any] = [
         "id": id,
@@ -213,6 +214,10 @@ private func madeDevice(
     }
     if let deviceType {
         device["deviceType"] = deviceType
+    }
+    // 契约 0.23.0 的 ownerUserId 是服务端只读字段；客户端伪造上报必须被忽略。
+    if let ownerUserId {
+        device["ownerUserId"] = ownerUserId
     }
     // nil=字段省略（保持原值）；NSNull()=显式 null（取消标记）；字符串=RFC3339 标记。
     if let markedAt {
@@ -305,6 +310,7 @@ private func run() -> Int32 {
 
     report.section("2. 双平台推送（ios + android 同一台设备）")
     let deviceUpdatedAt = Date(timeIntervalSinceNow: -60)
+    let forgedOwnerID = "99999999-9999-4999-8999-999999999999"
     let iosDevice = madeDevice(
         id: iosID,
         platform: "ios",
@@ -312,7 +318,8 @@ private func run() -> Int32 {
         mac: androidMAC,
         alias: sharedAlias,
         group: sharedGroup,
-        updatedAt: deviceUpdatedAt
+        updatedAt: deviceUpdatedAt,
+        ownerUserId: forgedOwnerID
     )
     let androidDevice = madeDevice(
         id: androidID,
@@ -562,6 +569,18 @@ private func run() -> Int32 {
     report.check(text(compositeObject, "platform") == "ios", "复合键详情 platform=ios")
     report.check(text(compositeObject, "externalId") == iosExternalID, "复合键详情 externalId 为大写 UUID")
     report.check(text(compositeObject, "id") == iosID, "复合键详情 id 与推送一致")
+    report.check(
+        text(compositeObject, "ownerUserId") == userA,
+        "本人设备 ownerUserId 等于自己（伪造上报被忽略）",
+        "owner=\(text(compositeObject, "ownerUserId")) forged=\(forgedOwnerID) user=\(userA)"
+    )
+    let ownList = client.request("GET", "my/devices", token: tokenA)
+    let ownListObject = jsonObject(ownList.body) ?? [:]
+    let ownListDevice = list(ownListObject["items"]).first { text($0, "externalId") == iosExternalID }
+    report.check(
+        ownListDevice.map { text($0, "ownerUserId") == userA } == true,
+        "列表返回本人设备 ownerUserId 等于自己"
+    )
 
     // MARK: 3.6 UserDevice 元数据补全与 null 降级
 
@@ -1746,6 +1765,11 @@ private func run() -> Int32 {
     if let visibleDevice {
         report.check(text(visibleDevice, "householdId") == householdID, "成员看到的设备归属该家庭")
         report.check(text(visibleDevice, "roomId") == roomID, "成员看到的设备在房间内")
+        report.check(
+            text(visibleDevice, "ownerUserId") == ownerAccount.userID,
+            "共享家庭设备 ownerUserId 等于对方（owner）",
+            "owner=\(text(visibleDevice, "ownerUserId")) expected=\(ownerAccount.userID)"
+        )
     }
 
     let outsiderDevices = client.request("GET", "my/devices", token: outsiderAccount.token)

@@ -272,6 +272,14 @@ final class SavedDeviceStore {
         return device
     }
 
+    /// 以服务端事实覆盖本地归属：仅改 `is_owned`，不动同步三态与归属队列。
+    func setOwnership(id: UUID, isOwned: Bool) throws {
+        try database.execute(
+            "UPDATE saved_devices SET is_owned = ? WHERE id = ?;",
+            [.integer(isOwned ? 1 : 0), .text(id.uuidString)]
+        )
+    }
+
     /// 硬删除共享占位：仅限 `is_owned = 0`，绝不误删本人设备。
     func deleteSharedPlaceholder(id: UUID) throws {
         try database.execute(

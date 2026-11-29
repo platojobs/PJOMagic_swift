@@ -787,8 +787,9 @@ final class SQLiteDatabase {
         try executeScript(script)
     }
 
-    /// v19：设备归属标记。旧行默认视为本人拥有，避免升级后突然只读；
-    /// 从 `/my/devices` 基线拉回、本地从未创建过的设备显式写 0（共享只读）。
+    /// v19：设备归属标记。迁移默认值 1 只作为「尚未拿到服务端事实」的临时状态；
+    /// 契约 0.23.0 起每次基线 / 同步都会用 `ownerUserId` 覆盖成本人（1）或共享（0），
+    /// 本地从未创建过的设备也直接按事实落地，不再依赖 clientId / 本地存在性推断。
     private func migrateToVersion19() throws {
         let columns = Set(try performQuery("PRAGMA table_info(saved_devices);", [])
             .compactMap { $0.text("name") })

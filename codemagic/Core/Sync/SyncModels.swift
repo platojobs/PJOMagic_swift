@@ -145,12 +145,16 @@ struct RemoteDevice: Decodable, Equatable {
     let updatedAt: Date
     let deletedAt: Date?
     let serverSeq: Int64?
+    /// 设备归属者 userId（契约 0.23.0 只读）：与当前登录 userId 比较判断是否本人所有。
+    /// 老后端缺省时为空串，调用方按「未知」处理。
+    let ownerUserID: String
 
     private enum CodingKeys: String, CodingKey {
         case id
         case clientId
         case platform
         case externalId
+        case ownerUserId
         case mac
         case alias
         case advertisedName
@@ -171,6 +175,7 @@ struct RemoteDevice: Decodable, Equatable {
         clientID = (try? container.decodeIfPresent(String.self, forKey: .clientId)) ?? ""
         platform = (try? container.decodeIfPresent(String.self, forKey: .platform)) ?? SavedDevice.iosPlatform
         externalID = ((try? container.decodeIfPresent(String.self, forKey: .externalId)) ?? "").uppercased()
+        ownerUserID = (try? container.decodeIfPresent(String.self, forKey: .ownerUserId)) ?? ""
         mac = try? container.decodeIfPresent(String.self, forKey: .mac)
         alias = try? container.decodeIfPresent(String.self, forKey: .alias)
         advertisedName = try? container.decodeIfPresent(String.self, forKey: .advertisedName)
@@ -215,6 +220,7 @@ struct RemoteDevice: Decodable, Equatable {
         clientID: String = "",
         platform: String = SavedDevice.iosPlatform,
         externalID: String,
+        ownerUserID: String = "",
         mac: String? = nil,
         alias: String? = nil,
         advertisedName: String? = nil,
@@ -234,6 +240,7 @@ struct RemoteDevice: Decodable, Equatable {
         self.clientID = clientID
         self.platform = platform
         self.externalID = externalID.uppercased()
+        self.ownerUserID = ownerUserID
         self.mac = mac
         self.alias = alias
         self.advertisedName = advertisedName

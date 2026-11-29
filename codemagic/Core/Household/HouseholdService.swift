@@ -1061,7 +1061,6 @@ final class HouseholdService {
         }
         var localHouseholdByRemote: [String: UUID] = [:]
         for item in households() { localHouseholdByRemote[item.remoteID] = item.id }
-        let myClientID = metadataStore.clientID
         var seenSharedKeys: Set<String> = []
         var applied = 0
 
@@ -1078,7 +1077,8 @@ final class HouseholdService {
                     continue
                 }
                 var local = remote.makeLocalDevice()
-                local.isOwned = !myClientID.isEmpty && remote.clientID == myClientID
+                // 归属只看服务端事实 ownerUserId；老后端字段缺失时保留默认可编辑，避免误锁。
+                local.isOwned = ownershipFact(remote) ?? true
                 local.householdID = remote.householdID.flatMap { localHouseholdByRemote[$0] }
                     ?? (household.isPersonal ? household.id : nil)
                 local.remoteHouseholdID = remote.householdID
@@ -1099,7 +1099,22 @@ final class HouseholdService {
             if remote.hasLastSeenAtField {
                 try deviceStore.applyServerLastSeenAt(id: existing.id, at: remote.serverLastSeenAt)
             }
-            if !existing.isOwned {
+            let fact = ownershipFact(remote)
+            if fact == false {
+                seenSharedKeys.insert("\(existing.platform):\(existing.externalID)")
+                // 迁移默认值（旧行默认本人）与真实归属冲突时，以服务端事实覆盖。
+                // 若本地还有尚未上传的编辑 / 解绑，这些写入对非本人设备本就不可能成功，
+                // 直接归零三态，避免永久卡在 pending 且被 push 队列过滤。
+                if existing.isOwned {
+                    try deviceStore.setOwnership(id: existing.id, isOwned: false)
+                }
+                if existing.syncState != .synced {
+                    try deviceStore.markSynced(ids: [existing.id], at: Date())
+                    continue
+                }
+            } else if fact == true, !existing.isOwned {
+                try deviceStore.setOwnership(id: existing.id, isOwned: true)
+            } else if !existing.isOwned {
                 seenSharedKeys.insert("\(existing.platform):\(existing.externalID)")
             }
             // 待迁移归属由归属队列负责，基线不动它。
@@ -1147,7 +1162,7 @@ final class HouseholdService {
             case .clear: merged.markedAt = nil
             case .set(let date): merged.markedAt = date
             }
-            merged.isOwned = existing.isOwned || (!myClientID.isEmpty && remote.clientID == myClientID)
+            merged.isOwned = fact ?? existing.isOwned
             merged.updatedAt = remote.updatedAt
             let changed = merged.remark != existing.remark
                 || merged.advertisedName != existing.advertisedName
@@ -1171,6 +1186,13 @@ final class HouseholdService {
             try deviceStore.deleteSharedPlaceholder(id: device.id)
         }
         return applied
+    }
+
+    /// 契约 0.23.0 的 `ownerUserId` 是唯一归属事实。userId 或字段缺失时返回 nil（老后端 / 未登录）。
+    private func ownershipFact(_ remote: RemoteDevice) -> Bool? {
+        guard let userID = metadataStore.userID, !userID.isEmpty,
+              !remote.ownerUserID.isEmpty else { return nil }
+        return remote.ownerUserID == userID
     }
 
     // MARK: - Private
