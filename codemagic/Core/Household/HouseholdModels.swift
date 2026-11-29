@@ -21,6 +21,8 @@ struct HouseholdCapabilities: Equatable {
     /// 服务端不支持（成员 DTO 无 `isSelf` 或 405）时为 false，入口直接隐藏。
     let canTransferOwnership: Bool
     let canLeave: Bool
+    /// 仅 owner 可整体解散自己的非个人家庭；个人家庭由服务端拒绝。
+    let canDissolve: Bool
     /// owner 且还有其他成员：退出必须被拦截，提示先转让或移除成员。
     let mustBlockOwnerLeave: Bool
 
@@ -39,6 +41,7 @@ struct HouseholdCapabilities: Equatable {
             canRemoveMembers: isOwner,
             canTransferOwnership: isOwner && supportsOwnershipTransfer,
             canLeave: !isPersonal,
+            canDissolve: isOwner && !isPersonal,
             mustBlockOwnerLeave: isOwner && !isPersonal && memberCount > 1
         )
     }
@@ -88,6 +91,8 @@ struct Household: Identifiable, Equatable {
     var canManageHousehold: Bool { capabilities.canManageHousehold }
     /// 个人家庭不可退出（服务端 400），也不可删除。
     var canLeave: Bool { capabilities.canLeave }
+    /// 解散家庭：仅 owner、非个人家庭。
+    var canDissolve: Bool { capabilities.canDissolve }
 }
 
 /// 家庭成员。服务端不返回昵称，展示时对用户 id 做脱敏缩写。

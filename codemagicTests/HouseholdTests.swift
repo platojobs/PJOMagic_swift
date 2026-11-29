@@ -440,6 +440,111 @@ final class HouseholdTests: XCTestCase {
         XCTAssertTrue(try pendingStore.fetchAll().isEmpty)
     }
 
+    // MARK: - 解散家庭
+
+    func testDissolveHouseholdPurgesRoomsAndFallsDevicesBack() throws {
+        let personal = makeHousehold(name: "我的家", personal: true, role: .owner)
+        let shared = makeHousehold(name: "共享家", personal: false, role: .owner, memberCount: 3)
+        try householdStore.upsert(personal)
+        try householdStore.upsert(shared)
+        metadata.currentHouseholdRemoteID = shared.remoteID
+        let room = Room(
+            name: "书房",
+            sortOrder: 1,
+            remoteID: "remote-study",
+            householdID: shared.id,
+            syncState: .synced
+        )
+        try roomStore.upsert(room)
+        let device = makeDevice(roomID: room.id, householdID: shared.id)
+        try deviceStore.upsert(device)
+        api.households = [personal, shared]
+
+        var result: Result<Void, HouseholdAPIError>?
+        service.dissolveHousehold(householdID: shared.id) { result = $0 }
+
+        guard case .success = result else {
+            return XCTFail("owner 解散家庭应成功")
+        }
+        XCTAssertEqual(api.deleteCalls, [shared.remoteID])
+        XCTAssertNil(try householdStore.fetch(localID: shared.id), "家庭本地快照移除")
+        XCTAssertNil(try roomStore.fetch(id: room.id), "房间随家庭整段清理")
+        let reloadedDevice = try deviceStore.fetch(id: device.id)
+        XCTAssertEqual(reloadedDevice?.householdID, personal.id, "设备回到个人家庭")
+        XCTAssertNil(reloadedDevice?.roomID, "房间归属清空")
+        XCTAssertNil(reloadedDevice?.remoteRoomID)
+        XCTAssertEqual(reloadedDevice?.remoteHouseholdID, personal.remoteID)
+        XCTAssertEqual(service.currentHousehold()?.id, personal.id, "自动切回个人家庭")
+        XCTAssertTrue(try pendingStore.fetchAll().isEmpty, "解散后不再补发旧归属")
+    }
+
+    func testDissolveHouseholdFailureKeepsLocalState() throws {
+        let personal = makeHousehold(name: "我的家", personal: true, role: .owner)
+        let shared = makeHousehold(name: "共享家", personal: false, role: .owner, memberCount: 2)
+        try householdStore.upsert(personal)
+        try householdStore.upsert(shared)
+        metadata.currentHouseholdRemoteID = shared.remoteID
+        let room = Room(
+            name: "书房",
+            sortOrder: 1,
+            remoteID: "remote-study",
+            householdID: shared.id,
+            syncState: .synced
+        )
+        try roomStore.upsert(room)
+        let device = makeDevice(roomID: room.id, householdID: shared.id)
+        try deviceStore.upsert(device)
+        api.households = [personal, shared]
+        api.deleteError = .forbidden
+
+        var result: Result<Void, HouseholdAPIError>?
+        service.dissolveHousehold(householdID: shared.id) { result = $0 }
+
+        guard case .failure(.forbidden) = result else {
+            return XCTFail("服务端拒绝应返回 forbidden")
+        }
+        XCTAssertNotNil(try householdStore.fetch(localID: shared.id), "失败不动本地家庭")
+        XCTAssertNotNil(try roomStore.fetch(id: room.id), "失败不动本地房间")
+        XCTAssertEqual(try deviceStore.fetch(id: device.id)?.householdID, shared.id, "失败不动设备归属")
+        XCTAssertEqual(metadata.currentHouseholdRemoteID, shared.remoteID, "失败不切换当前家庭")
+    }
+
+    func testDissolveHouseholdRejectsPersonalAndMemberLocally() throws {
+        let personal = makeHousehold(name: "我的家", personal: true, role: .owner)
+        let sharedOwner = makeHousehold(name: "共享家", personal: false, role: .owner)
+        let sharedMember = makeHousehold(name: "别人的家", personal: false, role: .member)
+        try householdStore.upsert(personal)
+        try householdStore.upsert(sharedOwner)
+        try householdStore.upsert(sharedMember)
+        api.households = [personal, sharedOwner, sharedMember]
+
+        var personalResult: Result<Void, HouseholdAPIError>?
+        service.dissolveHousehold(householdID: personal.id) { personalResult = $0 }
+        guard case .failure(.forbidden) = personalResult else {
+            return XCTFail("个人家庭不可解散")
+        }
+
+        var memberResult: Result<Void, HouseholdAPIError>?
+        service.dissolveHousehold(householdID: sharedMember.id) { memberResult = $0 }
+        guard case .failure(.forbidden) = memberResult else {
+            return XCTFail("非 owner 不可解散")
+        }
+        XCTAssertTrue(api.deleteCalls.isEmpty, "能力不足时不应调用服务端")
+
+        metadata.currentHouseholdRemoteID = sharedOwner.remoteID
+        let ownerVM = HouseholdManagementViewModel(service: service)
+        ownerVM.reload()
+        XCTAssertTrue(ownerVM.canDissolveHousehold, "owner 可见解散入口")
+
+        service.switchHousehold(localID: personal.id)
+        ownerVM.reload()
+        XCTAssertFalse(ownerVM.canDissolveHousehold, "个人家庭不可解散")
+
+        service.switchHousehold(localID: sharedMember.id)
+        ownerVM.reload()
+        XCTAssertFalse(ownerVM.canDissolveHousehold, "member 不可解散")
+    }
+
     func testInvitationListAndRevokeNeverExposePlaintext() throws {
         let household = makeHousehold(name: "共享家", personal: false, role: .owner, memberCount: 2)
         try householdStore.upsert(household)
@@ -932,6 +1037,7 @@ final class FakeHouseholdAPI: HouseholdAPIServicing {
     var updateHouseholdError: HouseholdAPIError?
     var removeMemberError: HouseholdAPIError?
     var leaveError: HouseholdAPIError?
+    var deleteError: HouseholdAPIError?
     var transferError: HouseholdAPIError?
     var invitationInfos: [HouseholdInvitationInfo] = []
     var revokeError: HouseholdAPIError?
@@ -940,6 +1046,7 @@ final class FakeHouseholdAPI: HouseholdAPIServicing {
     private(set) var patches: [PatchCall] = []
     private(set) var removedMembers: [(householdID: String, userID: String)] = []
     private(set) var leaveCalls: [String] = []
+    private(set) var deleteCalls: [String] = []
     private(set) var transferCalls: [(householdID: String, userID: String)] = []
     private(set) var revokedInvitationIDs: [String] = []
     private(set) var reorderCalls: [[String]] = []
@@ -1017,6 +1124,20 @@ final class FakeHouseholdAPI: HouseholdAPIServicing {
             return
         }
         leaveCalls.append(householdID)
+        households.removeAll { $0.remoteID == householdID }
+        completion(.success(()))
+    }
+
+    func deleteHousehold(
+        householdID: String,
+        token: String,
+        completion: @escaping (Result<Void, HouseholdAPIError>) -> Void
+    ) {
+        if let deleteError {
+            completion(.failure(deleteError))
+            return
+        }
+        deleteCalls.append(householdID)
         households.removeAll { $0.remoteID == householdID }
         completion(.success(()))
     }

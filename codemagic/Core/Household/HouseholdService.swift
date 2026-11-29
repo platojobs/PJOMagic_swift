@@ -354,6 +354,37 @@ final class HouseholdService {
         }
     }
 
+    /// 解散家庭（仅 owner、非个人家庭）。服务端 204 成功后才做本地级联清理，
+    /// 失败保持本地原状；房间整段清理，设备回落各自个人家庭。
+    func dissolveHousehold(
+        householdID: UUID,
+        completion: @escaping (Result<Void, HouseholdAPIError>) -> Void
+    ) {
+        guard let token else {
+            completion(.failure(.unauthorized))
+            return
+        }
+        guard let household = try? householdStore.fetch(localID: householdID) else {
+            completion(.failure(.notFound))
+            return
+        }
+        guard household.canDissolve else {
+            completion(.failure(.forbidden))
+            return
+        }
+        api.deleteHousehold(householdID: household.remoteID, token: token) { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .failure(let error):
+                completion(.failure(error))
+            case .success:
+                self.recordLog(L10n.f("household.log.dissolved", household.name))
+                self.applyHouseholdDeletion(household: household)
+                self.refreshHouseholds { _ in completion(.success(())) }
+            }
+        }
+    }
+
     /// 所有权转让。成功返回调用者视角的新家庭快照（`role=member`）并刷新服务端计数。
     func transferOwnership(
         householdID: UUID,

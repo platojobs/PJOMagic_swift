@@ -13,11 +13,11 @@
 
 | 项 | 结果 |
 | --- | --- |
-| 版本 | **v0.31.17**（`MARKETING_VERSION 0.31.17`，`CURRENT_PROJECT_VERSION 58`，tag `v0.31.17`） |
-| 本版主题 | 设备家庭归属补齐：共享家庭内保存设备自动归入当前家庭，首页长按可把设备迁移到其他家庭（清空旧房间），终态失败回滚本机归属；离线保留 pending 由归属队列重试 |
+| 版本 | **v0.31.18**（`MARKETING_VERSION 0.31.18`，`CURRENT_PROJECT_VERSION 59`，tag `v0.31.18`） |
+| 本版主题 | 家庭页支持 owner 解散家庭：红色入口 + 二次确认写清成员 / 房间 / 邀请码清理与设备回个人家庭；`DELETE /households/{id}` 返回 204 后才本地级联清理，个人家庭与非 owner 不显示入口 |
 | 五模块 | 首页 / 智能 / 产品 / 市场 / 我的；设备管理并入首页，规则与场景集中在「智能」 |
-| 核心能力 | BLE 扫描 / 连接 / 四特征读数采集、服务端类型目录、1h–30d 图表、家庭与房间、跨家庭设备迁移、真实解绑与同步、推送注册、中英双语与动态字体 |
-| 单元测试 | **537 个用例，0 失败**（Xcode 27.2 / iPhone 17 模拟器，`** TEST SUCCEEDED **`；新增家庭迁移 / 离线 pending / 403 回滚用例） |
+| 核心能力 | BLE 扫描 / 连接 / 四特征读数采集、服务端类型目录、1h–30d 图表、家庭与房间、跨家庭设备迁移、解散家庭、真实解绑与同步、推送注册、中英双语与动态字体 |
+| 单元测试 | **540 个用例，0 失败**（Xcode 27.2 / iPhone 17 模拟器，`** TEST SUCCEEDED **`；新增解散成功级联 / 服务端失败保持原状 / 个人家庭与非 owner 拦截用例） |
 | e2e | **473 通过 / 0 跳过 / 0 失败**（本地与 CI 均为 `PJGoIoT` v0.27.0，fixture） |
 | 模拟器构建 | `** BUILD SUCCEEDED **` |
 | CI | [main run 46220947945](https://github.com/platojobs/codemagic/actions/runs/46220947945) / [tag run 46220951119](https://github.com/platojobs/codemagic/actions/runs/46220951119)，均 success；CI e2e 实际后端 v0.27.0，presence 硬断言通过 |
@@ -38,7 +38,7 @@
 | 我的 | [profile.png](docs/screenshots/profile.png) | [账号与数据](docs/screenshots/account-data.png) · [会话](docs/screenshots/sessions.png) |
 | 智能 | [scenes.png](docs/screenshots/scenes.png) | [AX](docs/screenshots/scenes-ax.png) · [场景详情](docs/screenshots/scene-detail.png) · [规则编辑](docs/screenshots/rule-editor.png) |
 | 房间 | [rooms.png](docs/screenshots/rooms.png) | [详情](docs/screenshots/room-detail.png) · [AX5](docs/screenshots/room-detail-ax5.png) · [iPad](docs/screenshots/room-detail-ipad.png) |
-| 家庭 | [households.png](docs/screenshots/households.png) | [成员只读](docs/screenshots/households-list.png) |
+| 家庭 | [households.png](docs/screenshots/households.png) | [成员只读](docs/screenshots/households-list.png) · [解散家庭](docs/screenshots/dissolve-household.png) |
 | 反馈 | [列表](docs/screenshots/feedback-list.png) | [详情](docs/screenshots/feedback-detail.png) |
 | 布局回归 | [空态](docs/screenshots/ui-polish-home-empty-after.png) | [AX 前](docs/screenshots/ui-polish-home-ax-before.png) / [后](docs/screenshots/ui-polish-home-ax-after.png) |
 
@@ -156,4 +156,4 @@ e2e 默认端口 8080，被占用回退 18080，也可 `E2E_PORT=18080`；后端
 | [docs/app-privacy.md](docs/app-privacy.md) | `PrivacyInfo.xcprivacy` 与代码位置逐项对照，含必需理由 API |
 | [codemagic/Resources/PrivacyInfo.xcprivacy](codemagic/Resources/PrivacyInfo.xcprivacy) | 实际打包进 App 的隐私清单 |
 
-当前版本 `v0.31.17`（build 58），未上传 App Store Connect、无审核记录。
+当前版本 `v0.31.18`（build 59），未上传 App Store Connect、无审核记录。

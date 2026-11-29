@@ -898,8 +898,15 @@
 "household.leave.ownerConflict" = "Transfer ownership or remove other members first";
 "household.leave.personal" = "The personal household cannot be left";
 "household.leave.done" = "Left household";
+"household.dissolve" = "Dissolve household";
+"household.dissolve.title" = "Dissolve \"%@\"?";
+"household.dissolve.message" = "Dissolving will remove members, rooms and invitations; devices will return to their own personal households. This cannot be undone.";
+"household.dissolve.action" = "Dissolve";
+"household.dissolve.done" = "Household dissolved";
+"household.dissolve.forbidden" = "Only the household owner can dissolve it";
 "household.log.renamed" = "Household renamed to \"%@\"";
 "household.log.left" = "Left household \"%@\"";
+"household.log.dissolved" = "Dissolved household \"%@\"";
 "household.log.memberRemoved" = "Household member removed";
 "household.log.invitationRevoked" = "Invitation code revoked";
 "household.room.orderChanged" = "Room list changed and was refreshed";

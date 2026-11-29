@@ -34,6 +34,8 @@ final class HouseholdManagementViewModel {
     var canManageRooms: Bool { capabilities.canManageRooms }
     var canManageHousehold: Bool { capabilities.canManageHousehold }
     var canLeaveHousehold: Bool { capabilities.canLeave && !capabilities.mustBlockOwnerLeave }
+    /// 「解散家庭」只对 owner 的非个人家庭展示；个人家庭与非 owner 不出现入口。
+    var canDissolveHousehold: Bool { capabilities.canDissolve }
     /// 邀请码列表 / 签发 / 撤销入口只对 owner 可见。
     var showsInvitations: Bool { capabilities.canInviteMembers }
     var showsSwitcher: Bool { households.count > 1 }
@@ -255,6 +257,27 @@ final class HouseholdManagementViewModel {
             return
         }
         service.leaveHousehold(householdID: current.id) { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .success:
+                self.errorMessage = nil
+                self.reload()
+                completion(true)
+            case .failure(let error):
+                self.errorMessage = error.userMessage
+                self.onChange?()
+                completion(false)
+            }
+        }
+    }
+
+    /// 解散家庭。服务端确认成功后才由服务层做本地级联清理，失败不改本地状态。
+    func dissolveHousehold(completion: @escaping (Bool) -> Void) {
+        guard let current, canDissolveHousehold else {
+            completion(false)
+            return
+        }
+        service.dissolveHousehold(householdID: current.id) { [weak self] result in
             guard let self else { return }
             switch result {
             case .success:

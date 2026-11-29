@@ -898,8 +898,15 @@
 "household.leave.ownerConflict" = "请先转让所有权或移除其他成员";
 "household.leave.personal" = "个人家庭不能退出";
 "household.leave.done" = "已退出家庭";
+"household.dissolve" = "解散家庭";
+"household.dissolve.title" = "解散「%@」？";
+"household.dissolve.message" = "解散后成员、房间与邀请码将被清理，设备会回到各自个人家庭。此操作不可撤销。";
+"household.dissolve.action" = "解散";
+"household.dissolve.done" = "家庭已解散";
+"household.dissolve.forbidden" = "只有家庭创建者可以解散";
 "household.log.renamed" = "家庭已更名为「%@」";
 "household.log.left" = "已退出家庭「%@」";
+"household.log.dissolved" = "已解散家庭「%@」";
 "household.log.memberRemoved" = "已移除家庭成员";
 "household.log.invitationRevoked" = "已撤销邀请码";
 "household.room.orderChanged" = "房间列表已变化，已刷新";

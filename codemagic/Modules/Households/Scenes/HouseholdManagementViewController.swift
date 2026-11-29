@@ -17,6 +17,7 @@ final class HouseholdManagementViewController: UIViewController {
         case invitation
         case rename
         case leave
+        case dissolve
     }
 
     private let viewModel: HouseholdManagementViewModel
@@ -192,6 +193,32 @@ final class HouseholdManagementViewController: UIViewController {
                 guard let self else { return }
                 if succeeded {
                     ToastView.show(L10n.t("household.leave.done"), kind: .success, in: self)
+                } else {
+                    self.presentErrorIfNeeded()
+                }
+            }
+        })
+        present(alert, animated: true)
+    }
+
+    /// 解散家庭：二次确认写清成员 / 房间 / 邀请码清理与设备回落，服务端成功后才本地清理。
+    private func presentDissolve() {
+        guard viewModel.canDissolveHousehold, let current = viewModel.current else {
+            ToastView.show(L10n.t("household.dissolve.forbidden"), kind: .failure, in: self)
+            return
+        }
+        let alert = UIAlertController(
+            title: L10n.f("household.dissolve.title", current.name),
+            message: L10n.t("household.dissolve.message"),
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: L10n.t("common.cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: L10n.t("household.dissolve.action"), style: .destructive) {
+            [weak self] _ in
+            self?.viewModel.dissolveHousehold { [weak self] succeeded in
+                guard let self else { return }
+                if succeeded {
+                    ToastView.show(L10n.t("household.dissolve.done"), kind: .success, in: self)
                 } else {
                     self.presentErrorIfNeeded()
                 }
@@ -446,7 +473,9 @@ extension HouseholdManagementViewController: UITableViewDataSource {
         case .actions:
             let action = actionRows[indexPath.row]
             configuration.text = action.title
-            configuration.textProperties.color = AppTheme.Palette.accent
+            configuration.textProperties.color = action.action == .dissolve
+                ? AppTheme.Palette.promotion
+                : AppTheme.Palette.accent
             cell.selectionStyle = .default
         }
         cell.contentConfiguration = configuration
@@ -463,7 +492,10 @@ extension HouseholdManagementViewController: UITableViewDataSource {
             rows.insert((.invitation, L10n.t("household.invitation.create")), at: 1)
             rows.append((.rename, L10n.t("household.rename")))
         }
-        if viewModel.current?.canLeave == true {
+        if viewModel.canDissolveHousehold {
+            // owner 用「解散家庭」整体清理；入口标红，与普通操作区分。
+            rows.append((.dissolve, L10n.t("household.dissolve")))
+        } else if viewModel.current?.canLeave == true && !viewModel.capabilities.isOwner {
             rows.append((.leave, L10n.t("household.leave")))
         }
         return rows
@@ -509,6 +541,7 @@ extension HouseholdManagementViewController: UITableViewDelegate {
             case .invitation: presentInvitation()
             case .rename: presentRename()
             case .leave: presentLeave()
+            case .dissolve: presentDissolve()
             }
         }
     }

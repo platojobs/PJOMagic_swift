@@ -26,6 +26,12 @@ protocol HouseholdAPIServicing {
         token: String,
         completion: @escaping (Result<Void, HouseholdAPIError>) -> Void
     )
+    /// 解散家庭（仅 owner，非个人家庭）：服务端 204 后本地才级联清理。
+    func deleteHousehold(
+        householdID: String,
+        token: String,
+        completion: @escaping (Result<Void, HouseholdAPIError>) -> Void
+    )
     /// 所有权转让（后端 v0.14.0 起）。老后端返回 405 时映射为 `.unsupported`。
     func transferOwnership(
         householdID: String,
@@ -265,6 +271,28 @@ final class HouseholdAPIClient: HouseholdAPIServicing {
                 method: "POST",
                 headers: jsonAuthHeaders(token: token),
                 body: Data("{}".utf8)
+            )
+        ) { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .failure(let error):
+                self.deliver(.failure(error), completion)
+            case .success:
+                self.deliver(.success(()), completion)
+            }
+        }
+    }
+
+    func deleteHousehold(
+        householdID: String,
+        token: String,
+        completion: @escaping (Result<Void, HouseholdAPIError>) -> Void
+    ) {
+        send(
+            HTTPRequest(
+                url: endpoint("households/\(householdID)"),
+                method: "DELETE",
+                headers: authHeaders(token: token)
             )
         ) { [weak self] result in
             guard let self else { return }
@@ -860,6 +888,14 @@ final class UnavailableHouseholdAPI: HouseholdAPIServicing {
     }
 
     func leaveHousehold(
+        householdID: String,
+        token: String,
+        completion: @escaping (Result<Void, HouseholdAPIError>) -> Void
+    ) {
+        completion(.failure(error))
+    }
+
+    func deleteHousehold(
         householdID: String,
         token: String,
         completion: @escaping (Result<Void, HouseholdAPIError>) -> Void
