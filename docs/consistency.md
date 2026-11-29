@@ -94,6 +94,9 @@ iOS 使用 SQLite3（WAL / FULLMUTEX），业务表统一保留 `id`（UUID）�
 - 批量推送每批设备 ≤100、读数 ≤200，幂等键由批次内容派生，重试复用同一键；成功标记 `synced`，失败保留 `pending`。
 - 删除走真实 `DELETE`：本地先记 `pendingDelete` 并保留可见，服务端 204 / 404 后才写 tombstone 隐藏；离线或失败由下一次同步重试，不通过 push tombstone 假装删除。
 - 拉取按最后一条 `op` 决定本地行是否存在：`op=delete` 写 tombstone；删除后 `updatedAt` 严格更新的 upsert 才视为重新添加并复用原行，旧 `updatedAt` 的 upsert 不能靠字段差异复活。
+- 归属变更进增量（契约 0.25.0）：`user_device` payload 的 `householdId` / `roomId` 变化按新归属重新分桶；设备被移出家庭后，旧成员的共享占位从本机移除（硬删，不写 tombstone，设备本身未被删除）；共享快照若指向本地不可见家庭则不落地，避免伪装成个人家庭里的「未分配」设备；显式 `householdId: null` 与旧后端字段缺省分开处理。
+- 归属更新不覆盖本地 pending：待解绑整条跳过；待迁移由归属队列优先；仅归属 / 只读字段变化时只更新归属列，保留 `sync_state`、字段三态与 `updatedAt`，也不因服务端推进 `updatedAt` 误报内容冲突。
+- 同步实际写入（`pulled > 0`）后主线程广播 `.syncDidApplyChanges`，首页自动重读本地库，无需切换家庭或手动刷新。
 - 账号导出保留带 `deletedAt` 的记录，由服务端负责；本地 tombstone 只用于避免重复创建。
 - 前台节流 120 秒自动同步，后台用 `BGAppRefreshTask`（最早 15 分钟），手动同步不受节流限制。
 - 可重试失败按指数退避（30s 起、上限 300s）；410 不进该退避。

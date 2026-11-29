@@ -132,12 +132,24 @@ final class HomeDashboardViewController: UIViewController {
                 ToastView.show(L10n.f("home.moveHousehold.pending", name), kind: .info, in: self)
             }
         }
+        // 同步写入后自动重读：设备被其他成员移出家庭时，列表在同步周期内自行纠正。
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleSyncDidApplyChanges),
+            name: .syncDidApplyChanges,
+            object: nil
+        )
         viewModel.reload()
         LaunchMetrics.mark("home-data-ready")
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        viewModel.reload()
+    }
+
+    @objc private func handleSyncDidApplyChanges() {
+        guard isViewLoaded, view.window != nil else { return }
         viewModel.reload()
     }
 

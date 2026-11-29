@@ -181,21 +181,33 @@ final class SyncEngineTests: XCTestCase {
         presence: DevicePresence? = nil,
         updatedAt: Date,
         platform: String = SavedDevice.iosPlatform,
-        deletedAt: Date? = nil
+        deletedAt: Date? = nil,
+        ownerUserID: String = "",
+        householdID: String? = nil,
+        hasHouseholdField: Bool = false,
+        roomID: String? = nil,
+        hasRoomField: Bool = false,
+        serverSeq: Int64? = nil
     ) -> RemoteDevice {
         RemoteDevice(
             id: id,
             platform: platform,
             externalID: externalID,
+            ownerUserID: ownerUserID,
             alias: alias,
             advertisedName: advertisedName,
             group: group,
+            householdID: householdID,
+            hasHouseholdField: hasHouseholdField,
+            roomID: roomID,
+            hasRoomField: hasRoomField,
             markedAt: markedAt,
             serverLastSeenAt: serverLastSeenAt,
             hasLastSeenAtField: hasLastSeenAtField,
             presence: presence,
             updatedAt: updatedAt,
-            deletedAt: deletedAt
+            deletedAt: deletedAt,
+            serverSeq: serverSeq
         )
     }
 
@@ -991,7 +1003,491 @@ final class SyncEngineTests: XCTestCase {
         XCTAssertEqual(stored.syncState, .synced)
     }
 
+    // MARK: - v0.31.23（契约 0.25.0）：归属变更进增量并重新分桶
+
+    /// 设备被移到当前账号可见的另一个家庭：必须更新本地归属并从旧家庭列表移除。
+    func testAssignmentIncrementRebucketsDeviceToNewHousehold() throws {
+        let personal = makeHousehold(name: "我的家", personal: true, role: .owner)
+        let shared = makeHousehold(name: "共享家", personal: false, role: .member, memberCount: 2)
+        let device = makeSharedDevice(externalID: "EXT-REBUCKET", household: shared)
+        try savedDeviceStore.upsert(device)
+
+        let householdAPI = FakeHouseholdAPI()
+        let service = try makeHouseholdService(householdAPI, households: [personal, shared], current: shared)
+        householdAPI.myDevices = [
+            makeRemote(
+                id: device.id.uuidString,
+                externalID: device.externalID,
+                alias: "",
+                advertisedName: device.advertisedName,
+                group: device.groupName,
+                updatedAt: device.updatedAt,
+                platform: device.platform,
+                ownerUserID: "owner-user",
+                householdID: shared.remoteID,
+                hasHouseholdField: true,
+                serverSeq: 10
+            )
+        ]
+        let updatedAt = device.updatedAt.addingTimeInterval(10)
+        api.changesPages = [.success(SyncChangesPage(
+            changes: [makeChange(
+                payload: makeRemote(
+                    id: device.id.uuidString,
+                    externalID: device.externalID,
+                    alias: "",
+                    advertisedName: device.advertisedName,
+                    group: device.groupName,
+                    updatedAt: updatedAt,
+                    platform: device.platform,
+                    ownerUserID: "owner-user",
+                    householdID: personal.remoteID,
+                    hasHouseholdField: true,
+                    serverSeq: 11
+                ),
+                op: "upsert",
+                entity: "user_device"
+            )],
+            nextCursor: 11,
+            hasMore: false
+        ))]
+
+        let engine = makeEngine(householdService: service)
+        guard case .success = try XCTUnwrap(runSync(engine)) else {
+            return XCTFail("归属增量应同步成功")
+        }
+
+        let stored = try XCTUnwrap(savedDeviceStore.fetch(id: device.id))
+        XCTAssertEqual(stored.householdID, personal.id, "设备按新归属重新分桶")
+        XCTAssertEqual(stored.remoteHouseholdID, personal.remoteID)
+        XCTAssertNil(stored.deletedAt, "移出旧家庭不是删除")
+        XCTAssertFalse(stored.isOwned, "共享设备仍只读")
+        XCTAssertEqual(stored.syncState, .synced)
+        XCTAssertEqual(stored.updatedAt, updatedAt, "接受服务端推进的 updatedAt")
+        XCTAssertFalse(
+            (try savedDeviceStore.devices(householdID: shared.id)).contains { $0.id == device.id },
+            "旧家庭列表不再包含该设备"
+        )
+        XCTAssertTrue(
+            (try savedDeviceStore.devices(householdID: personal.id)).contains { $0.id == device.id },
+            "新家庭列表包含该设备"
+        )
+    }
+
+    /// 基线先删掉不可见的共享行后，同轮增量快照不能把它重新插成本地占位。
+    func testAssignmentIncrementDoesNotReinsertInvisibleSharedDevice() throws {
+        let personal = makeHousehold(name: "我的家", personal: true, role: .owner)
+        let shared = makeHousehold(name: "共享家", personal: false, role: .member, memberCount: 2)
+
+        let householdAPI = FakeHouseholdAPI()
+        let service = try makeHouseholdService(householdAPI, households: [personal, shared], current: shared)
+        // 基线已看不到该设备（已被移出共享家庭）。
+        householdAPI.myDevices = []
+        let externalID = "EXT-INVISIBLE"
+        let updatedAt = Date(timeIntervalSince1970: 1_700_000_100)
+        api.changesPages = [.success(SyncChangesPage(
+            changes: [makeChange(
+                payload: makeRemote(
+                    id: UUID().uuidString,
+                    externalID: externalID,
+                    alias: "",
+                    advertisedName: "共享灯",
+                    group: SavedDevice.defaultGroupName,
+                    updatedAt: updatedAt,
+                    platform: "ble",
+                    ownerUserID: "owner-user",
+                    householdID: "99999999-9999-4999-8999-999999999999",
+                    hasHouseholdField: true,
+                    serverSeq: 60
+                ),
+                op: "upsert",
+                entity: "user_device"
+            )],
+            nextCursor: 60,
+            hasMore: false
+        ))]
+
+        let engine = makeEngine(householdService: service)
+        guard case .success = try XCTUnwrap(runSync(engine)) else {
+            return XCTFail("归属增量应同步成功")
+        }
+
+        XCTAssertNil(
+            try savedDeviceStore.fetch(platform: "ble", externalID: externalID),
+            "不可见的共享设备不落地，避免伪装成个人家庭未分配设备"
+        )
+    }
+
+    /// 共享设备进入本地可见的新家庭：增量直接落成该家庭的只读设备。
+    func testAssignmentIncrementInsertsSharedDeviceInVisibleHousehold() throws {
+        let personal = makeHousehold(name: "我的家", personal: true, role: .owner)
+        let shared = makeHousehold(name: "共享家", personal: false, role: .member, memberCount: 2)
+        let sharedTwo = makeHousehold(name: "另一个共享家", personal: false, role: .member, memberCount: 2)
+
+        let householdAPI = FakeHouseholdAPI()
+        let service = try makeHouseholdService(
+            householdAPI,
+            households: [personal, shared, sharedTwo],
+            current: shared
+        )
+        householdAPI.myDevices = []
+        let externalID = "EXT-VISIBLE-NEW"
+        let updatedAt = Date(timeIntervalSince1970: 1_700_000_200)
+        api.changesPages = [.success(SyncChangesPage(
+            changes: [makeChange(
+                payload: makeRemote(
+                    id: UUID().uuidString,
+                    externalID: externalID,
+                    alias: "",
+                    advertisedName: "共享灯",
+                    group: SavedDevice.defaultGroupName,
+                    updatedAt: updatedAt,
+                    platform: "ble",
+                    ownerUserID: "owner-user",
+                    householdID: sharedTwo.remoteID,
+                    hasHouseholdField: true,
+                    serverSeq: 61
+                ),
+                op: "upsert",
+                entity: "user_device"
+            )],
+            nextCursor: 61,
+            hasMore: false
+        ))]
+
+        let engine = makeEngine(householdService: service)
+        guard case .success = try XCTUnwrap(runSync(engine)) else {
+            return XCTFail("归属增量应同步成功")
+        }
+
+        let inserted = try XCTUnwrap(
+            try savedDeviceStore.fetch(platform: "ble", externalID: externalID)
+        )
+        XCTAssertEqual(inserted.householdID, sharedTwo.id, "按 payload 家庭重新分桶")
+        XCTAssertEqual(inserted.remoteHouseholdID, sharedTwo.remoteID)
+        XCTAssertFalse(inserted.isOwned, "他人设备只读")
+    }
+
+    /// 设备被移出当前家庭且新归属对当前账号不可见：只移除共享占位，绝不写 tombstone。
+    func testAssignmentIncrementRemovesInvisibleSharedPlaceholderWithoutTombstone() throws {
+        let personal = makeHousehold(name: "我的家", personal: true, role: .owner)
+        let shared = makeHousehold(name: "共享家", personal: false, role: .member, memberCount: 2)
+        let device = makeSharedDevice(externalID: "EXT-REMOVED", household: shared)
+        try savedDeviceStore.upsert(device)
+
+        let householdAPI = FakeHouseholdAPI()
+        let service = try makeHouseholdService(householdAPI, households: [personal, shared], current: shared)
+        householdAPI.myDevices = [
+            makeRemote(
+                id: device.id.uuidString,
+                externalID: device.externalID,
+                alias: "",
+                advertisedName: device.advertisedName,
+                group: device.groupName,
+                updatedAt: device.updatedAt,
+                platform: device.platform,
+                ownerUserID: "owner-user",
+                householdID: shared.remoteID,
+                hasHouseholdField: true,
+                serverSeq: 20
+            )
+        ]
+        let updatedAt = device.updatedAt.addingTimeInterval(10)
+        api.changesPages = [.success(SyncChangesPage(
+            changes: [makeChange(
+                payload: makeRemote(
+                    id: device.id.uuidString,
+                    externalID: device.externalID,
+                    alias: "",
+                    advertisedName: device.advertisedName,
+                    group: device.groupName,
+                    updatedAt: updatedAt,
+                    platform: device.platform,
+                    ownerUserID: "owner-user",
+                    // 新家庭只属于 owner，本地没有该家庭。
+                    householdID: "99999999-9999-4999-8999-999999999999",
+                    hasHouseholdField: true,
+                    serverSeq: 21
+                ),
+                op: "upsert",
+                entity: "user_device"
+            )],
+            nextCursor: 21,
+            hasMore: false
+        ))]
+
+        let engine = makeEngine(householdService: service)
+        guard case .success = try XCTUnwrap(runSync(engine)) else {
+            return XCTFail("归属增量应同步成功")
+        }
+
+        XCTAssertNil(try savedDeviceStore.fetch(id: device.id), "共享占位从本机移除")
+        XCTAssertTrue(
+            try savedDeviceStore.fetchAll().contains { $0.id == device.id } == false,
+            "设备不再出现在任何列表（个人家庭也不再兜底展示）"
+        )
+        XCTAssertEqual(engine.status.pendingCount, 0)
+    }
+
+    /// 显式 `householdId: null` 与旧后端缺省不同：本人设备应清空归属，而不是留在旧家庭。
+    func testExplicitNullHouseholdClearsOwnedDeviceAssignment() throws {
+        let personal = makeHousehold(name: "我的家", personal: true, role: .owner)
+        let shared = makeHousehold(name: "共享家", personal: false, role: .owner, memberCount: 2)
+        var device = makeSharedDevice(externalID: "EXT-NULL", household: shared)
+        device.isOwned = true
+        try savedDeviceStore.upsert(device)
+
+        let householdAPI = FakeHouseholdAPI()
+        let service = try makeHouseholdService(householdAPI, households: [personal, shared], current: shared)
+        householdAPI.myDevices = [
+            makeRemote(
+                id: device.id.uuidString,
+                externalID: device.externalID,
+                alias: "",
+                advertisedName: device.advertisedName,
+                group: device.groupName,
+                updatedAt: device.updatedAt,
+                platform: device.platform,
+                ownerUserID: "user-1",
+                householdID: shared.remoteID,
+                hasHouseholdField: true,
+                serverSeq: 30
+            )
+        ]
+        let updatedAt = device.updatedAt.addingTimeInterval(10)
+        api.changesPages = [.success(SyncChangesPage(
+            changes: [makeChange(
+                payload: makeRemote(
+                    id: device.id.uuidString,
+                    externalID: device.externalID,
+                    alias: "",
+                    advertisedName: device.advertisedName,
+                    group: device.groupName,
+                    updatedAt: updatedAt,
+                    platform: device.platform,
+                    ownerUserID: "user-1",
+                    householdID: nil,
+                    hasHouseholdField: true,
+                    serverSeq: 31
+                ),
+                op: "upsert",
+                entity: "user_device"
+            )],
+            nextCursor: 31,
+            hasMore: false
+        ))]
+
+        let engine = makeEngine(householdService: service)
+        guard case .success = try XCTUnwrap(runSync(engine)) else {
+            return XCTFail("归属增量应同步成功")
+        }
+
+        let stored = try XCTUnwrap(savedDeviceStore.fetch(id: device.id))
+        XCTAssertNil(stored.householdID, "显式 null 清空家庭归属")
+        XCTAssertNil(stored.remoteHouseholdID)
+        XCTAssertNil(stored.deletedAt, "不是删除")
+        XCTAssertTrue(stored.isOwned)
+    }
+
+    /// 归属快照不得覆盖本地待解绑状态。
+    func testAssignmentIncrementKeepsPendingUnbind() throws {
+        let personal = makeHousehold(name: "我的家", personal: true, role: .owner)
+        let shared = makeHousehold(name: "共享家", personal: false, role: .owner, memberCount: 2)
+        var device = makeSharedDevice(externalID: "EXT-UNBIND", household: shared)
+        device.isOwned = true
+        device.syncState = .pendingDelete
+        try savedDeviceStore.upsert(device)
+
+        let householdAPI = FakeHouseholdAPI()
+        let service = try makeHouseholdService(householdAPI, households: [personal, shared], current: shared)
+        householdAPI.myDevices = [
+            makeRemote(
+                id: device.id.uuidString,
+                externalID: device.externalID,
+                alias: "",
+                advertisedName: device.advertisedName,
+                group: device.groupName,
+                updatedAt: device.updatedAt,
+                platform: device.platform,
+                ownerUserID: "user-1",
+                householdID: shared.remoteID,
+                hasHouseholdField: true,
+                serverSeq: 40
+            )
+        ]
+        // DELETE 失败：待解绑必须保留，由下一轮重试。
+        api.deleteResults = [.failure(.network("offline"))]
+        api.changesPages = [.success(SyncChangesPage(
+            changes: [makeChange(
+                payload: makeRemote(
+                    id: device.id.uuidString,
+                    externalID: device.externalID,
+                    alias: "",
+                    advertisedName: device.advertisedName,
+                    group: device.groupName,
+                    updatedAt: device.updatedAt.addingTimeInterval(10),
+                    platform: device.platform,
+                    ownerUserID: "user-1",
+                    householdID: personal.remoteID,
+                    hasHouseholdField: true,
+                    serverSeq: 41
+                ),
+                op: "upsert",
+                entity: "user_device"
+            )],
+            nextCursor: 41,
+            hasMore: false
+        ))]
+
+        let engine = makeEngine(householdService: service)
+        _ = runSync(engine)
+
+        let stored = try XCTUnwrap(savedDeviceStore.fetch(id: device.id))
+        XCTAssertTrue(stored.isPendingUnbind, "待解绑不被归属快照覆盖")
+        XCTAssertNil(stored.deletedAt, "DELETE 未成功前不提前隐藏")
+        XCTAssertEqual(stored.householdID, shared.id, "待解绑期间不改归属")
+        XCTAssertEqual(stored.remoteHouseholdID, shared.remoteID)
+    }
+
+    /// 归属变化 + 本地未上传编辑：归属落地，但 pending 三态与 updatedAt 不被清掉，也不误报内容冲突。
+    func testAssignmentIncrementKeepsPendingLocalEditWithoutConflict() throws {
+        let personal = makeHousehold(name: "我的家", personal: true, role: .owner)
+        let shared = makeHousehold(name: "共享家", personal: false, role: .owner, memberCount: 2)
+        var device = makeSharedDevice(externalID: "EXT-PENDING", household: shared)
+        device.isOwned = true
+        device.remark = "本地别名"
+        device.aliasPatch = .set("本地别名")
+        device.syncState = .pending
+        try savedDeviceStore.upsert(device)
+
+        let householdAPI = FakeHouseholdAPI()
+        let service = try makeHouseholdService(householdAPI, households: [personal, shared], current: shared)
+        householdAPI.myDevices = [
+            makeRemote(
+                id: device.id.uuidString,
+                externalID: device.externalID,
+                alias: "本地别名",
+                advertisedName: device.advertisedName,
+                group: device.groupName,
+                updatedAt: device.updatedAt,
+                platform: device.platform,
+                ownerUserID: "user-1",
+                householdID: shared.remoteID,
+                hasHouseholdField: true,
+                serverSeq: 50
+            )
+        ]
+        // 推送失败，保留 pending 以验证归属更新没有顺手清掉脏位。
+        api.pushResults = [.failure(.network("offline"))]
+        api.changesPages = [.success(SyncChangesPage(
+            changes: [makeChange(
+                payload: makeRemote(
+                    id: device.id.uuidString,
+                    externalID: device.externalID,
+                    alias: "本地别名",
+                    advertisedName: device.advertisedName,
+                    group: device.groupName,
+                    updatedAt: device.updatedAt.addingTimeInterval(10),
+                    platform: device.platform,
+                    ownerUserID: "user-1",
+                    householdID: personal.remoteID,
+                    hasHouseholdField: true,
+                    serverSeq: 51
+                ),
+                op: "upsert",
+                entity: "user_device"
+            )],
+            nextCursor: 51,
+            hasMore: false
+        ))]
+
+        let engine = makeEngine(householdService: service)
+        _ = runSync(engine)
+
+        let stored = try XCTUnwrap(savedDeviceStore.fetch(id: device.id))
+        XCTAssertEqual(stored.householdID, personal.id, "归属是服务端事实，照常落地")
+        XCTAssertEqual(stored.syncState, .pending, "本地未上传修改保持 pending")
+        XCTAssertEqual(stored.aliasPatch, .set("本地别名"), "字段三态不被清空")
+        XCTAssertEqual(stored.updatedAt, device.updatedAt, "不推进本地 updatedAt")
+        XCTAssertTrue(engine.status.lastConflictMessages.isEmpty, "归属变化不误报内容冲突")
+        XCTAssertEqual(engine.status.pendingCount, 1)
+    }
+
     // MARK: - Helpers
+
+    private func makeHousehold(
+        name: String,
+        personal: Bool,
+        role: HouseholdRole,
+        memberCount: Int? = nil
+    ) -> Household {
+        Household(
+            id: UUID(),
+            remoteID: UUID().uuidString.lowercased(),
+            name: name,
+            isPersonal: personal,
+            role: role,
+            memberCount: memberCount ?? (personal ? 1 : 2),
+            deviceCount: 0,
+            roomCount: 0,
+            createdAt: Date(timeIntervalSince1970: 1_600_000_000),
+            updatedAt: Date(timeIntervalSince1970: 1_600_000_000)
+        )
+    }
+
+    private func makeSharedDevice(externalID: String, household: Household) -> SavedDevice {
+        SavedDevice(
+            peripheralID: UUID(),
+            platform: "ble",
+            externalID: externalID,
+            advertisedName: "共享灯",
+            isOwned: false,
+            householdID: household.id,
+            remoteHouseholdID: household.remoteID,
+            createdAt: Date(timeIntervalSince1970: 1_700_000_000),
+            updatedAt: Date(timeIntervalSince1970: 1_700_000_000),
+            syncState: .synced
+        )
+    }
+
+    private func makeHouseholdService(
+        _ householdAPI: FakeHouseholdAPI,
+        households: [Household],
+        current: Household
+    ) throws -> HouseholdService {
+        let householdStore = HouseholdStore(database: testDatabase.database)
+        for household in households {
+            try householdStore.upsert(household)
+        }
+        householdAPI.households = households
+        metadata.currentHouseholdRemoteID = current.remoteID
+        return HouseholdService(
+            api: householdAPI,
+            tokenStore: tokenStore,
+            householdStore: householdStore,
+            roomStore: RoomStore(database: testDatabase.database),
+            deviceStore: savedDeviceStore,
+            pendingStore: DeviceAssignmentPendingStore(database: testDatabase.database),
+            metadataStore: metadata,
+            logStore: logStore
+        )
+    }
+
+    private func makeEngine(
+        householdService: HouseholdService?,
+        now: @escaping () -> Date = Date.init
+    ) -> SyncEngine {
+        SyncEngine(
+            api: api,
+            tokenStore: tokenStore,
+            metadataStore: metadata,
+            deviceStore: savedDeviceStore,
+            readingsStore: readingsStore,
+            logStore: logStore,
+            householdService: householdService,
+            now: now
+        )
+    }
 
     private func makeUpsertChange(id: String, externalID: String, alias: String, updatedAt: Date) -> SyncChange {
         let payload = makeRemote(id: id, externalID: externalID, alias: alias, updatedAt: updatedAt)
@@ -1009,7 +1505,11 @@ final class SyncEngineTests: XCTestCase {
         return makeChange(payload: payload, op: "delete")
     }
 
-    private func makeChange(payload: RemoteDevice, op: String) -> SyncChange {
+    private func makeChange(
+        payload: RemoteDevice,
+        op: String,
+        entity: String = "device"
+    ) -> SyncChange {
         var payloadObject: [String: Any] = [
             "id": payload.id,
             "clientId": "android-client",
@@ -1019,6 +1519,19 @@ final class SyncEngineTests: XCTestCase {
             "group": payload.group ?? "",
             "updatedAt": SyncDateCodec.string(from: payload.updatedAt),
         ]
+        if !payload.ownerUserID.isEmpty {
+            payloadObject["ownerUserId"] = payload.ownerUserID
+        }
+        // 显式 null 与键缺省语义不同：只有真要表达「无家庭 / 无房间」时才写入。
+        if payload.hasHouseholdField || payload.householdID != nil {
+            payloadObject["householdId"] = payload.householdID ?? NSNull()
+        }
+        if payload.hasRoomField {
+            payloadObject["roomId"] = payload.roomID ?? NSNull()
+        }
+        if let serverSeq = payload.serverSeq {
+            payloadObject["serverSeq"] = serverSeq
+        }
         if let deletedAt = payload.deletedAt {
             payloadObject["deletedAt"] = SyncDateCodec.string(from: deletedAt)
         }
@@ -1030,7 +1543,7 @@ final class SyncEngineTests: XCTestCase {
         }
         let json: [String: Any] = [
             "seq": 1,
-            "entity": "device",
+            "entity": entity,
             "entityId": payload.id,
             "op": op,
             "payload": payloadObject,

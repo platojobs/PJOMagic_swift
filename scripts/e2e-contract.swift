@@ -1920,6 +1920,96 @@ private func run() -> Int32 {
     )
     report.check(invalidInvitation.status == 404, "不存在邀请码返回 404", "status=\(invalidInvitation.status)")
 
+    // 9.7.1 契约 0.25.0：设备被移出家庭时，旧成员在增量里收到一条定向归属快照
+    let memberCursorResponse = client.request("GET", "sync/changes?cursor=0&limit=500", token: memberAccount.token)
+    let memberCursor = (jsonObject(memberCursorResponse.body) ?? [:])["nextCursor"] as? NSNumber
+    report.check(
+        memberCursorResponse.status == 200 && memberCursor != nil,
+        "成员增量游标可读",
+        "status=\(memberCursorResponse.status)"
+    )
+    let beforeMemberDevice = client.request(
+        "GET", "my/devices/ios/\(householdExternalID)", token: memberAccount.token
+    )
+    let beforeMemberDeviceObject = jsonObject(beforeMemberDevice.body) ?? [:]
+    let beforeUpdatedAt = parsedDate(beforeMemberDeviceObject, "updatedAt")
+    let beforeServerSeq = (beforeMemberDeviceObject["serverSeq"] as? NSNumber)?.int64Value ?? 0
+    report.check(
+        beforeMemberDevice.status == 200
+            && text(beforeMemberDeviceObject, "householdId") == householdID,
+        "移出前成员看到设备仍在共享家庭",
+        "status=\(beforeMemberDevice.status) householdId=\(text(beforeMemberDeviceObject, "householdId"))"
+    )
+
+    // owner 把设备移回个人家庭：旧成员已看不到新家庭，必须收到定向快照而不是删除。
+    let movedOutResponse = client.request(
+        "PATCH", "my/devices/ios/\(householdExternalID)", token: ownerAccount.token,
+        json: ["householdId": ownerPersonalID]
+    )
+    report.check(
+        movedOutResponse.status == 200,
+        "设备移出共享家庭返回 200",
+        "status=\(movedOutResponse.status) body=\(bodyText(movedOutResponse.body))"
+    )
+
+    let memberDeltaResponse = client.request(
+        "GET", "sync/changes?cursor=\(memberCursor?.int64Value ?? 0)&limit=500",
+        token: memberAccount.token
+    )
+    let memberDeltaObject = jsonObject(memberDeltaResponse.body) ?? [:]
+    let memberDeltaChanges = list(memberDeltaObject["changes"])
+    let memberDeviceChanges = memberDeltaChanges.filter {
+        text($0, "entity") == "user_device"
+            && text($0, "entityId") == "\(ownerAccount.userID):ios:\(householdExternalID)"
+    }
+    report.check(memberDeltaResponse.status == 200, "成员增量拉取返回 200", "status=\(memberDeltaResponse.status)")
+    report.check(
+        memberDeviceChanges.count == 1,
+        "旧成员恰好收到一条该设备的归属变更",
+        "count=\(memberDeviceChanges.count)"
+    )
+    report.check(
+        text(memberDeviceChanges.first ?? [:], "op") == "upsert",
+        "归属变更按 upsert 下发，不是删除"
+    )
+    let movedPayload = (memberDeviceChanges.first?["payload"] as? [String: Any]) ?? [:]
+    report.check(
+        text(movedPayload, "householdId") == ownerPersonalID,
+        "定向快照归属为新家庭（owner 个人家庭）",
+        "householdId=\(text(movedPayload, "householdId")) expected=\(ownerPersonalID)"
+    )
+    let movedUpdatedAt = parsedDate(movedPayload, "updatedAt")
+    report.check(
+        movedUpdatedAt.map { after in beforeUpdatedAt.map { after > $0 } ?? false } ?? false,
+        "定向快照 updatedAt 推进",
+        "before=\(beforeUpdatedAt.map(rfc3339) ?? "") after=\(movedUpdatedAt.map(rfc3339) ?? "")"
+    )
+    let movedServerSeq = (movedPayload["serverSeq"] as? NSNumber)?.int64Value ?? 0
+    report.check(
+        movedServerSeq > beforeServerSeq,
+        "定向快照 serverSeq 推进",
+        "before=\(beforeServerSeq) after=\(movedServerSeq)"
+    )
+    let deltaSeqs = memberDeltaChanges.compactMap { ($0["seq"] as? NSNumber)?.int64Value }
+    report.check(
+        deltaSeqs == deltaSeqs.sorted() && Set(deltaSeqs).count == deltaSeqs.count,
+        "增量 seq 严格单调",
+        "seqs=\(deltaSeqs)"
+    )
+    let memberAfterMove = client.request("GET", "my/devices", token: memberAccount.token)
+    report.check(
+        list((jsonObject(memberAfterMove.body) ?? [:])["items"]).contains {
+            text($0, "id") == householdDeviceID
+        } == false,
+        "移出后成员设备列表不再包含该设备"
+    )
+    // 恢复现场，后续用例继续使用这台共享设备。
+    let restoreAssignment = client.request(
+        "PATCH", "my/devices/ios/\(householdExternalID)", token: ownerAccount.token,
+        json: ["householdId": householdID, "roomId": roomID]
+    )
+    report.check(restoreAssignment.status == 200, "恢复设备到共享家庭", "status=\(restoreAssignment.status)")
+
     // 9.8 设备归属三态：缺失=不变 / 空串=清除 / 非空=覆盖
     let aliasOnly = client.request(
         "PATCH", "my/devices/ios/\(householdExternalID)", token: ownerAccount.token,

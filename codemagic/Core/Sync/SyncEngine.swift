@@ -1,5 +1,11 @@
 import Foundation
 
+extension Notification.Name {
+    /// 一轮同步实际写入变更后广播：首页等列表页据此自行校正，
+    /// 不需要用户切换家庭或手动刷新（例如设备被其他成员移出家庭）。
+    static let syncDidApplyChanges = Notification.Name("com.codemagic.syncDidApplyChanges")
+}
+
 /// 同步引擎：匿名登录 → 增量拉取 → 批量推送 → 冲突处理。
 ///
 /// 冲突策略与后端 openapi 一致（字段级 LWW，服务端获胜）：
@@ -566,6 +572,16 @@ final class SyncEngine {
             }
 
             guard let existing else {
+                let householdFieldPresent = remote.hasHouseholdField || remote.householdID != nil
+                // 共享设备的新归属若不在本地可见家庭（被移出家庭 / 回迁到他人个人家庭），
+                // 这条快照不能落成本地共享占位，否则会伪装成个人家庭里的「未分配」设备。
+                if let householdService, householdFieldPresent,
+                   ownershipFact(remote) == false,
+                   remote.householdID.flatMap({
+                       householdService.localize(remoteHouseholdID: $0, remoteRoomID: nil).householdID
+                   }) == nil {
+                    continue
+                }
                 var local = remote.makeLocalDevice()
                 // 变更实体 id 前缀是设备 owner 的 userId：只认本人行，其余按家庭共享只读。
                 if let owned = ownershipFact(remote) { local.isOwned = owned }
@@ -589,33 +605,36 @@ final class SyncEngine {
             // 契约 0.21.0：lastSeenAt 是服务端只读派生字段，键缺省时不得覆盖本地。
             let lastSeenChanged = remote.hasLastSeenAtField
                 && remote.serverLastSeenAt != existing.serverLastSeenAt
+            // 0.25.0 起 `householdId` 会随归属变更出现在增量里：显式 `null`（设备无家庭）
+            // 与旧后端缺省必须区分，否则「被移出家庭」会一直留在原家庭。
+            let householdFieldPresent = remote.hasHouseholdField || remote.householdID != nil
+            let targetHouseholdID = householdFieldPresent
+                ? householdService?.localize(remoteHouseholdID: remote.householdID, remoteRoomID: nil).householdID
+                : nil
+            // 共享设备被移到当前账号看不到的家庭（移出家庭 / 回迁到他人个人家庭）：
+            // 本地占位应从本机移除；但设备本身没被删除，绝不能写 tombstone。
+            if let householdService, !existing.isOwned, !hasPendingAssignment(existing.id),
+               existing.syncState == .synced, householdFieldPresent, targetHouseholdID == nil,
+               remote.householdID != existing.remoteHouseholdID || existing.householdID != nil {
+                try deviceStore.deleteSharedPlaceholder(id: existing.id)
+                try readingsStore.deleteAll(deviceID: existing.id)
+                pulled += 1
+                continue
+            }
+            let assignmentChanged = !hasPendingAssignment(existing.id) && (
+                (remote.hasRoomField && remote.roomID != existing.remoteRoomID)
+                    || (householdFieldPresent && remote.householdID != existing.remoteHouseholdID)
+            )
+            let contentChanged = remoteContentChanged(remote, from: existing)
+
             if existing.syncState == .synced {
-                // 缺省字段（nil）表示服务端未上报，不参与比较也不得覆盖本地。
-                let aliasChanged = remote.alias.map { $0 != existing.remark } ?? false
-                let groupChanged = remote.group.map {
-                    ($0.isEmpty ? SavedDevice.defaultGroupName : $0) != existing.groupName
-                } ?? false
-                let advertisedChanged = remote.advertisedName.map {
-                    !$0.isEmpty && $0 != existing.advertisedName
-                } ?? false
-                // 标记同样是字段级 LWW：键缺省保持本地，null 表示取消，时间表示标记。
-                let markedChanged: Bool
-                switch remote.markedAt {
-                case .absent: markedChanged = false
-                case .clear: markedChanged = existing.markedAt != nil
-                case .set(let date): markedChanged = existing.markedAt != date
-                }
-                let assignmentChanged = !hasPendingAssignment(existing.id) && (
-                    (remote.hasRoomField && remote.roomID != existing.remoteRoomID)
-                        || (remote.householdID != nil && remote.householdID != existing.remoteHouseholdID)
-                )
-                if remote.updatedAt > existing.updatedAt || aliasChanged || groupChanged
-                    || advertisedChanged || markedChanged || assignmentChanged || lastSeenChanged {
+                if remote.updatedAt > existing.updatedAt || contentChanged
+                    || assignmentChanged || lastSeenChanged {
                     try deviceStore.upsert(merge(remote, into: existing))
                     pulled += 1
                 }
-            } else if remote.updatedAt > existing.updatedAt {
-                // 本地有未上传修改，但云端版本更新：服务端获胜，必须提示而非静默覆盖。
+            } else if contentChanged && remote.updatedAt > existing.updatedAt {
+                // 本地有未上传修改，但云端内容也更新：服务端获胜，必须提示而非静默覆盖。
                 let message = conflictMessage(
                     name: existing.displayName,
                     reason: L10n.t("sync.conflict.changedElsewhere")
@@ -624,11 +643,16 @@ final class SyncEngine {
                 recordLog(message, level: .warning)
                 try deviceStore.upsert(merge(remote, into: existing))
                 pulled += 1
-            } else if lastSeenChanged {
-                // 本地仍有待上传修改，且云端版本没有前进：只写只读的 lastSeenAt，
-                // 保持 pending 与 updatedAt 不变，避免凭空产生同步脏位或 LWW 冲突。
-                try deviceStore.applyServerLastSeenAt(id: existing.id, at: remote.serverLastSeenAt)
-                pulled += 1
+            } else {
+                // 只有归属 / 只读字段变化：不覆盖本地 pending 三态与 updatedAt，
+                // 也不因「服务端刚推进过 updatedAt」误报一条内容冲突。
+                if lastSeenChanged {
+                    try deviceStore.applyServerLastSeenAt(id: existing.id, at: remote.serverLastSeenAt)
+                    pulled += 1
+                }
+                if try applyRemoteAssignmentOnly(remote, to: existing) {
+                    pulled += 1
+                }
             }
             // 本地更新则保留 pending，后续推送由服务端做最终裁决。
         }
@@ -1006,14 +1030,72 @@ final class SyncEngine {
         return merged
     }
 
+    /// 缺省字段（nil）表示服务端未上报，不参与比较也不得覆盖本地；显式 `null` / 值才算变化。
+    private func remoteContentChanged(_ remote: RemoteDevice, from local: SavedDevice) -> Bool {
+        let aliasChanged = remote.alias.map { $0 != local.remark } ?? false
+        let groupChanged = remote.group.map {
+            ($0.isEmpty ? SavedDevice.defaultGroupName : $0) != local.groupName
+        } ?? false
+        let advertisedChanged = remote.advertisedName.map {
+            !$0.isEmpty && $0 != local.advertisedName
+        } ?? false
+        // 标记同样是字段级 LWW：键缺省保持本地，null 表示取消，时间表示标记。
+        let markedChanged: Bool
+        switch remote.markedAt {
+        case .absent: markedChanged = false
+        case .clear: markedChanged = local.markedAt != nil
+        case .set(let date): markedChanged = local.markedAt != date
+        }
+        return aliasChanged || groupChanged || advertisedChanged || markedChanged
+    }
+
+    /// 只落地服务端归属变化：不触碰 `sync_state` / 字段三态 / `updatedAt`。
+    /// 本地有未上传修改时用它，避免归属更新把待上传内容清成已同步。
+    /// 返回值表示是否真的写入了新的归属。
+    @discardableResult
+    private func applyRemoteAssignmentOnly(_ remote: RemoteDevice, to existing: SavedDevice) throws -> Bool {
+        guard let householdService, !hasPendingAssignment(existing.id) else { return false }
+        let householdFieldPresent = remote.hasHouseholdField || remote.householdID != nil
+        guard householdFieldPresent || remote.hasRoomField else { return false }
+        var householdID = existing.householdID
+        var remoteHouseholdID = existing.remoteHouseholdID
+        if householdFieldPresent {
+            householdID = remote.householdID.flatMap {
+                householdService.localize(remoteHouseholdID: $0, remoteRoomID: nil).householdID
+            }
+            remoteHouseholdID = remote.householdID
+        }
+        var roomID = existing.roomID
+        var remoteRoomID = existing.remoteRoomID
+        if remote.hasRoomField {
+            roomID = remote.roomID.flatMap { householdService.localRoomID(remoteID: $0) }
+            remoteRoomID = remote.roomID
+        }
+        guard householdID != existing.householdID
+            || roomID != existing.roomID
+            || remoteRoomID != existing.remoteRoomID
+            || remoteHouseholdID != existing.remoteHouseholdID else { return false }
+        try deviceStore.setAssignment(
+            id: existing.id,
+            householdID: householdID,
+            roomID: roomID,
+            remoteRoomID: remoteRoomID,
+            remoteHouseholdID: remoteHouseholdID
+        )
+        return true
+    }
+
     /// 把服务端归属映射到本机：本地有待上报的移动时不覆盖用户刚改的归属。
     private func applyAssignment(_ remote: RemoteDevice, to device: inout SavedDevice) {
-        guard let householdService, remote.householdID != nil || remote.hasRoomField else { return }
+        guard let householdService else { return }
+        let householdFieldPresent = remote.hasHouseholdField || remote.householdID != nil
+        guard householdFieldPresent || remote.hasRoomField else { return }
         if hasPendingAssignment(device.id) { return }
-        if let remoteHouseholdID = remote.householdID {
-            let householdID = householdService.localize(remoteHouseholdID: remoteHouseholdID, remoteRoomID: nil).householdID
-            device.householdID = householdID
-            device.remoteHouseholdID = remoteHouseholdID
+        if householdFieldPresent {
+            device.householdID = remote.householdID.flatMap {
+                householdService.localize(remoteHouseholdID: $0, remoteRoomID: nil).householdID
+            }
+            device.remoteHouseholdID = remote.householdID
         }
         if remote.hasRoomField {
             device.remoteRoomID = remote.roomID
@@ -1052,6 +1134,12 @@ final class SyncEngine {
                 : message
             status.lastConflictMessages = sessionConflictMessages
             status.sessionExpiresAt = metadataStore.sessionExpiresAt
+            if summary.pulled > 0 {
+                // 主线程广播：订阅方（首页）直接重读本地库，列表在同步周期内自行纠正。
+                DispatchQueue.main.async {
+                    NotificationCenter.default.post(name: .syncDidApplyChanges, object: nil)
+                }
+            }
 
         case .failure(let error):
             status.lastError = error

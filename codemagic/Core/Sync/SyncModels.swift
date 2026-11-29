@@ -130,6 +130,8 @@ struct RemoteDevice: Decodable, Equatable {
     let group: String?
     /// 服务端家庭 id（openapi 0.8.0）。旧后端缺省时保持本地归属不变。
     let householdID: String?
+    /// 响应里是否真的出现了 `householdId` 键：缺省（旧后端）与显式 `null`（设备无家庭）语义不同。
+    let hasHouseholdField: Bool
     /// 服务端房间 id；`nil` 表示未分配。
     let roomID: String?
     /// 响应里是否真的出现了 `roomId` 键：缺省（旧后端）与显式 `null` 语义不同。
@@ -181,6 +183,7 @@ struct RemoteDevice: Decodable, Equatable {
         advertisedName = try? container.decodeIfPresent(String.self, forKey: .advertisedName)
         group = try? container.decodeIfPresent(String.self, forKey: .group)
         householdID = try? container.decodeIfPresent(String.self, forKey: .householdId)
+        hasHouseholdField = container.contains(.householdId)
         roomID = try? container.decodeIfPresent(String.self, forKey: .roomId)
         hasRoomField = container.contains(.roomId)
         // 三态：键缺省=保持本地原值；null 或 ""=取消标记；合法 RFC3339=标记。
@@ -226,6 +229,7 @@ struct RemoteDevice: Decodable, Equatable {
         advertisedName: String? = nil,
         group: String? = nil,
         householdID: String? = nil,
+        hasHouseholdField: Bool = false,
         roomID: String? = nil,
         hasRoomField: Bool = true,
         markedAt: Patch<Date> = .absent,
@@ -246,6 +250,7 @@ struct RemoteDevice: Decodable, Equatable {
         self.advertisedName = advertisedName
         self.group = group
         self.householdID = householdID
+        self.hasHouseholdField = hasHouseholdField
         self.roomID = roomID
         self.hasRoomField = hasRoomField
         self.markedAt = markedAt
