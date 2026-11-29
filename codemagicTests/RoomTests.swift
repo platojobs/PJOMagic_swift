@@ -70,7 +70,7 @@ final class RoomTests: XCTestCase {
         defer { migrated.close() }
 
         let version = try migrated.query("PRAGMA user_version;").first?.integer("user_version")
-        XCTAssertEqual(version, 18)
+        XCTAssertEqual(version,  19)
 
         let roomColumns = try migrated.query("PRAGMA table_info(rooms);").compactMap { $0.text("name") }
         XCTAssertEqual(
@@ -271,6 +271,33 @@ final class RoomTests: XCTestCase {
 
         XCTAssertTrue(cloud.requested.isEmpty, "presence=unknown 时不应再请求云端读数")
         XCTAssertEqual(viewModel.readingText(for: device), L10n.t("device.detail.noReadings"))
+    }
+
+    /// 共享设备只读：别名 / 分组 / 房间编辑必须在本地拒绝，不能先写脏位再等服务端 404。
+    func testSharedDeviceEditsAreRejectedWithoutCreatingPendingPush() throws {
+        let device = SavedDevice(
+            peripheralID: UUID(),
+            platform: "ble",
+            externalID: UUID().uuidString,
+            advertisedName: "共享灯",
+            isOwned: false,
+            createdAt: Date(timeIntervalSince1970: 1_700_000_000),
+            updatedAt: Date(timeIntervalSince1970: 1_700_000_000),
+            syncState: .synced
+        )
+        try deviceStore.upsert(device)
+        let viewModel = try makeViewModel()
+        viewModel.reload()
+
+        XCTAssertFalse(viewModel.updateDevice(id: device.id, remark: "改名", groupName: "新分组"))
+        XCTAssertFalse(viewModel.moveDevice(id: device.id, to: nil))
+
+        let reloaded = try XCTUnwrap(try deviceStore.fetch(id: device.id))
+        XCTAssertEqual(reloaded.remark, "", "共享设备别名未被修改")
+        XCTAssertEqual(reloaded.groupName, SavedDevice.defaultGroupName)
+        XCTAssertEqual(reloaded.syncState, .synced, "不产生 push 脏位")
+        XCTAssertTrue(try deviceStore.fetchPending().isEmpty, "共享设备不进入 push 队列")
+        XCTAssertEqual(viewModel.lastNotice, L10n.t("device.shared.readonly"))
     }
 
     // MARK: - Helpers

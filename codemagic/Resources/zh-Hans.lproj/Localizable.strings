@@ -1270,3 +1270,5 @@
 "push.log.missingConfiguration" = "未配置推送，无法获取 APNs 令牌：%@";
 "push.log.tokenFailed" = "无法获取 APNs 令牌：%@";
 "push.log.deactivateFailed" = "注销推送设备失败：%@";
+"device.shared.readonlyBadge" = "共享 · 只读";
+"device.shared.readonly" = "这是家庭成员共享的设备，仅可查看，不能修改";

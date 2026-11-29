@@ -76,6 +76,8 @@ final class HouseholdService {
     func switchHousehold(localID: UUID) {
         guard let household = try? householdStore.fetch(localID: localID) else { return }
         metadataStore.currentHouseholdRemoteID = household.remoteID
+        // 切换家庭后立即做一次设备基线，保证共享家庭里加入前就存在的设备也能出现。
+        refreshDevices()
     }
 
     /// 首页 / 房间管理的可见房间：当前家庭 + 未归属的本机房间（标注未同步）。
@@ -188,9 +190,39 @@ final class HouseholdService {
                     try? self.roomStore.clearHousehold(householdID: household.id)
                 }
                 self.pickCurrentHousehold(from: households)
+                // 进入 / 刷新家庭时补一次设备基线；失败不阻塞家庭列表展示。
+                self.refreshDevices()
                 completion?(.success(households))
             }
         }
+    }
+
+    /// 全量拉取当前用户可见设备（`GET /my/devices`）并落地。
+    ///
+    /// - 本地已有的行：只补服务端只读字段与归属真值，保留 `sync_state` / 字段三态 / 待解绑 / 待迁移；
+    /// - 本地没有、但属于当前家庭的远端设备：按共享设备落地，`isOwned = false`，只读且不参与 push；
+    /// - 服务端已不返回的共享占位：从本地移除，避免列表残留。
+    @discardableResult
+    func refreshDevices(completion: ((Result<Int, HouseholdAPIError>) -> Void)? = nil) -> Bool {
+        guard let token else {
+            completion?(.failure(.unauthorized))
+            return false
+        }
+        guard let current = currentHousehold() else {
+            completion?(.success(0))
+            return false
+        }
+        api.listMyDevices(token: token) { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .failure(let error):
+                completion?(.failure(error))
+            case .success(let remotes):
+                let applied = (try? self.applyBaseline(remotes, household: current)) ?? 0
+                completion?(.success(applied))
+            }
+        }
+        return true
     }
 
     func createInvitation(
@@ -697,6 +729,14 @@ final class HouseholdService {
         revertOnTerminalFailure: Bool,
         completion: @escaping (AssignmentResult) -> Void
     ) {
+        // 共享设备只读：本地直接拒绝，绝不先乐观写入再等服务端 404。
+        guard device.isOwned else {
+            completion(AssignmentResult(
+                reported: false,
+                errorMessage: L10n.t("device.shared.readonly")
+            ))
+            return
+        }
         let householdID = household?.id ?? device.householdID
         let householdRemoteID = household?.remoteID ?? device.remoteHouseholdID
         let roomRemoteID = room?.remoteID
@@ -813,8 +853,11 @@ final class HouseholdService {
                     try? self.roomStore.clearHousehold(householdID: household.id)
                 }
                 self.pickCurrentHousehold(from: households)
-                // 刚脱钩的房间不在本轮重新认领，避免把已删家庭的房间静默搬进当前家庭。
-                self.prepareRooms(token: token, excluding: detachedRoomIDs, completion: completion)
+                // 登录 / 进入家庭先拉一次设备基线，再合并房间；基线失败不妨碍后续同步。
+                self.refreshDevices { _ in
+                    // 刚脱钩的房间不在本轮重新认领，避免把已删家庭的房间静默搬进当前家庭。
+                    self.prepareRooms(token: token, excluding: detachedRoomIDs, completion: completion)
+                }
             }
         }
     }
@@ -1007,6 +1050,127 @@ final class HouseholdService {
     /// 本地归属是否待上报；用于拉取时避免服务端旧值覆盖用户刚做的移动。
     func hasPendingAssignment(deviceID: UUID) -> Bool {
         ((try? pendingStore.fetchAll()) ?? []).contains { $0.deviceID == deviceID }
+    }
+
+    /// 基线落地：只改可安全同步的字段，绝不覆盖 pending 三态 / 待解绑 / 待迁移归属。
+    private func applyBaseline(_ remotes: [RemoteDevice], household: Household) throws -> Int {
+        let rooms = (try? roomStore.fetchAll(householdID: household.id)) ?? []
+        var localRoomByRemote: [String: UUID] = [:]
+        for room in rooms {
+            if let remoteID = room.remoteID { localRoomByRemote[remoteID] = room.id }
+        }
+        var localHouseholdByRemote: [String: UUID] = [:]
+        for item in households() { localHouseholdByRemote[item.remoteID] = item.id }
+        let myClientID = metadataStore.clientID
+        var seenSharedKeys: Set<String> = []
+        var applied = 0
+
+        for remote in remotes {
+            let existing = try deviceStore.fetchAny(platform: remote.platform, externalID: remote.externalID)
+            // 本地 tombstone 或待解绑：等解绑 / 删除链路处理，基线不得复活。
+            if let existing, existing.deletedAt != nil || existing.isPendingUnbind { continue }
+
+            guard let existing else {
+                // 本地从未创建过：只有属于当前家庭的设备才落地，避免共享家庭出现无关设备。
+                if let remoteHousehold = remote.householdID {
+                    guard remoteHousehold == household.remoteID else { continue }
+                } else if !household.isPersonal {
+                    continue
+                }
+                var local = remote.makeLocalDevice()
+                local.isOwned = !myClientID.isEmpty && remote.clientID == myClientID
+                local.householdID = remote.householdID.flatMap { localHouseholdByRemote[$0] }
+                    ?? (household.isPersonal ? household.id : nil)
+                local.remoteHouseholdID = remote.householdID
+                if remote.hasRoomField {
+                    local.roomID = remote.roomID.flatMap { localRoomByRemote[$0] }
+                    local.remoteRoomID = remote.roomID
+                } else {
+                    local.roomID = nil
+                    local.remoteRoomID = nil
+                }
+                local.lastSeenAt = nil
+                try deviceStore.upsert(local)
+                if !local.isOwned { seenSharedKeys.insert("\(local.platform):\(local.externalID)") }
+                applied += 1
+                continue
+            }
+
+            if remote.hasLastSeenAtField {
+                try deviceStore.applyServerLastSeenAt(id: existing.id, at: remote.serverLastSeenAt)
+            }
+            if !existing.isOwned {
+                seenSharedKeys.insert("\(existing.platform):\(existing.externalID)")
+            }
+            // 待迁移归属由归属队列负责，基线不动它。
+            var targetHouseholdID = existing.householdID
+            var targetRemoteHouseholdID = existing.remoteHouseholdID
+            var targetRoomID = existing.roomID
+            var targetRemoteRoomID = existing.remoteRoomID
+            if !hasPendingAssignment(deviceID: existing.id) {
+                targetHouseholdID = remote.householdID.flatMap { localHouseholdByRemote[$0] }
+                    ?? (remote.householdID == nil ? nil : existing.householdID)
+                targetRemoteHouseholdID = remote.householdID
+                if remote.hasRoomField {
+                    targetRoomID = remote.roomID.flatMap { localRoomByRemote[$0] }
+                    targetRemoteRoomID = remote.roomID
+                }
+                if targetHouseholdID != existing.householdID
+                    || targetRoomID != existing.roomID
+                    || targetRemoteRoomID != existing.remoteRoomID
+                    || targetRemoteHouseholdID != existing.remoteHouseholdID {
+                    try deviceStore.setAssignment(
+                        id: existing.id,
+                        householdID: targetHouseholdID,
+                        roomID: targetRoomID,
+                        remoteRoomID: targetRemoteRoomID,
+                        remoteHouseholdID: targetRemoteHouseholdID
+                    )
+                    applied += 1
+                }
+            }
+
+            // 本地有未上传修改：保留字段三态与 updatedAt，基线只补只读信息。
+            guard existing.syncState == .synced else { continue }
+            var merged = existing
+            merged.householdID = targetHouseholdID
+            merged.remoteHouseholdID = targetRemoteHouseholdID
+            merged.roomID = targetRoomID
+            merged.remoteRoomID = targetRemoteRoomID
+            if let alias = remote.alias { merged.remark = alias }
+            if let advertised = remote.advertisedName { merged.advertisedName = advertised }
+            if let group = remote.group {
+                merged.groupName = group.isEmpty ? SavedDevice.defaultGroupName : group
+            }
+            switch remote.markedAt {
+            case .absent: break
+            case .clear: merged.markedAt = nil
+            case .set(let date): merged.markedAt = date
+            }
+            merged.isOwned = existing.isOwned || (!myClientID.isEmpty && remote.clientID == myClientID)
+            merged.updatedAt = remote.updatedAt
+            let changed = merged.remark != existing.remark
+                || merged.advertisedName != existing.advertisedName
+                || merged.groupName != existing.groupName
+                || merged.markedAt != existing.markedAt
+                || merged.isOwned != existing.isOwned
+                || remote.updatedAt > existing.updatedAt
+            if changed {
+                try deviceStore.upsert(merged)
+                applied += 1
+            }
+        }
+
+        // 服务端已不再返回的共享占位（被移除 / 退出家庭）本地清理；本人设备交给同步删除链路。
+        let staleShared = ((try? deviceStore.fetchAll()) ?? []).filter {
+            !$0.isOwned
+                && $0.householdID == household.id
+                && !seenSharedKeys.contains("\($0.platform):\($0.externalID)")
+        }
+        for device in staleShared {
+            try deviceStore.deleteSharedPlaceholder(id: device.id)
+        }
+        return applied
     }
 
     // MARK: - Private

@@ -141,6 +141,7 @@ final class HomeDashboardViewController: UIViewController {
         viewModel.reload()
     }
 
+
     // MARK: - Configuration
 
     private func configureNavigation() {
@@ -647,6 +648,10 @@ final class HomeDashboardViewController: UIViewController {
     }
 
     private func presentMoveSheet(for device: SavedDevice) {
+        guard device.isOwned else {
+            ToastView.show(L10n.t("device.shared.readonly"), kind: .info, in: self)
+            return
+        }
         let sheet = UIAlertController(title: L10n.t("room.moveTitle"), message: nil, preferredStyle: .actionSheet)
         let current = device.roomID
         for room in viewModel.rooms {
@@ -668,6 +673,10 @@ final class HomeDashboardViewController: UIViewController {
     }
 
     private func presentMoveHouseholdSheet(for device: SavedDevice) {
+        guard device.isOwned else {
+            ToastView.show(L10n.t("device.shared.readonly"), kind: .info, in: self)
+            return
+        }
         let targets = viewModel.moveTargetHouseholds(for: device)
         guard !targets.isEmpty else { return }
         let sheet = UIAlertController(
@@ -745,6 +754,10 @@ final class HomeDashboardViewController: UIViewController {
     }
 
     private func presentEditAlert(for device: SavedDevice) {
+        guard device.isOwned else {
+            ToastView.show(L10n.t("device.shared.readonly"), kind: .info, in: self)
+            return
+        }
         let alert = UIAlertController(title: L10n.t("devices.edit"), message: L10n.t("home.editNote"), preferredStyle: .alert)
         alert.addTextField { field in
             field.text = device.remark.isEmpty ? device.advertisedName : device.remark
@@ -997,14 +1010,23 @@ extension HomeDashboardViewController: UICollectionViewDelegate {
                 }
                 return UIMenu(children: [retry])
             }
+            let detail = UIAction(title: L10n.t("home.viewDetail"), image: UIImage(systemName: SymbolName.disclosure)) { _ in
+                self.openDetail(for: device)
+            }
+            if !device.isOwned {
+                // 共享设备只读：只保留详情，并显式说明不可编辑。
+                let readOnly = UIAction(
+                    title: L10n.t("device.shared.readonlyBadge"),
+                    image: UIImage(systemName: "lock"),
+                    attributes: .disabled
+                ) { _ in }
+                return UIMenu(children: [detail, readOnly])
+            }
             let edit = UIAction(title: L10n.t("home.editAliasGroup"), image: UIImage(systemName: SymbolName.edit)) { _ in
                 self.presentEditAlert(for: device)
             }
             let delete = UIAction(title: L10n.t("home.deleteDevice"), image: UIImage(systemName: SymbolName.delete), attributes: .destructive) { _ in
                 self.confirmDelete(device)
-            }
-            let detail = UIAction(title: L10n.t("home.viewDetail"), image: UIImage(systemName: SymbolName.disclosure)) { _ in
-                self.openDetail(for: device)
             }
             let move = UIAction(title: L10n.t("room.moveTitle"), image: UIImage(systemName: "square.grid.2x2")) { _ in
                 self.presentMoveSheet(for: device)

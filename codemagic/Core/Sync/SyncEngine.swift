@@ -567,6 +567,8 @@ final class SyncEngine {
 
             guard let existing else {
                 var local = remote.makeLocalDevice()
+                // 变更实体 id 前缀是设备 owner 的 userId：只认本人行，其余按家庭共享只读。
+                local.isOwned = isOwned(entityID: change.entityID)
                 applyAssignment(remote, to: &local)
                 try deviceStore.upsert(local)
                 pulled += 1
@@ -786,7 +788,8 @@ final class SyncEngine {
         let pendingDevices: [SavedDevice]
         let pendingReadings: [DeviceReading]
         do {
-            pendingDevices = try deviceStore.fetchPending(limit: deviceLimit)
+            // 共享设备不参与 push：push 只写调用者本人的行，上报会凭空造出个人记录。
+            pendingDevices = try deviceStore.fetchPending(limit: deviceLimit).filter(\.isOwned)
             pendingReadings = try readingsStore.fetchPending(limit: readingsLimit)
         } catch {
             completion(.failure(.database(L10n.f("sync.readPendingFailed", String(describing: error)))))
@@ -950,6 +953,12 @@ final class SyncEngine {
     }
 
     // MARK: - Merge
+
+    /// 设备变更实体 id 形如 `<ownerUserId>:<platform>:<externalId>`；前缀匹配当前用户才是本人设备。
+    private func isOwned(entityID: String) -> Bool {
+        guard let userID = metadataStore.userID, !userID.isEmpty else { return false }
+        return entityID.hasPrefix("\(userID):")
+    }
 
     /// 把云端字段合并到本地行，保留本地主键 / CoreBluetooth 标识符。
     ///

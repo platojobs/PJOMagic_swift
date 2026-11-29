@@ -164,6 +164,24 @@ final class HomeViewModel {
         guard !row.isSaved else { return }
         let now = Date()
         do {
+            // 基线拉回的共享占位被本机真实扫描到：认领为本人设备，避免同键出现两行。
+            if var existing = try savedDeviceStore.fetch(
+                platform: SavedDevice.iosPlatform,
+                externalID: row.peripheralID.uuidString.uppercased()
+            ), !existing.isOwned {
+                existing.isOwned = true
+                existing.advertisedName = row.name
+                existing.lastSeenAt = row.lastSeenAt
+                try savedDeviceStore.upsert(existing)
+                savedDevices = try savedDeviceStore.fetchAll()
+                if var live = liveDevices[row.peripheralID] {
+                    live.isSaved = true
+                    liveDevices[row.peripheralID] = live
+                }
+                recordLog(category: .device, message: L10n.f("home.saveDevice", String(describing: existing.displayName)))
+                rebuildRows()
+                return
+            }
             // 删除后再次扫描保存：复用原 tombstone 的 id，避免服务端重新添加时另起一行。
             let device = try savedDeviceStore.reviveDeletedDevice(
                 peripheralID: row.peripheralID,

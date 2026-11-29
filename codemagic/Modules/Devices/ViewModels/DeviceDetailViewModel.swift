@@ -296,6 +296,10 @@ final class DeviceDetailViewModel {
     /// 标记 / 取消标记：先写本机并置待同步，由下一次 `POST /sync/push` 走字段级 LWW。
     /// 未登录或离线时不会假装已同步，界面继续显示「待同步」。
     func toggleMark() {
+        guard device.isOwned else {
+            notice = L10n.t("device.shared.readonly")
+            return
+        }
         let markedAt: Date? = device.markedAt == nil ? Date() : nil
         do {
             try savedDeviceStore.updateMark(id: device.id, markedAt: markedAt, at: Date())
@@ -330,6 +334,10 @@ final class DeviceDetailViewModel {
     /// 移入 / 移出房间：先落本机，再由 `HouseholdService` 用 PATCH 上报；
     /// 失败进入 pending，下次同步重试，403 / 404 转成可读提示。
     func updateRoom(_ roomID: UUID?) {
+        guard device.isOwned else {
+            notice = L10n.t("device.shared.readonly")
+            return
+        }
         let room = roomID.flatMap { target in availableRooms().first(where: { $0.id == target }) }
         guard let householdService else {
             guard let roomStore else { return }

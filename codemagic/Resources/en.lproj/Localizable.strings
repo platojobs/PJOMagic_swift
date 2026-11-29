@@ -1270,3 +1270,5 @@
 "push.log.missingConfiguration" = "Push is not configured; no APNs token is available: %@";
 "push.log.tokenFailed" = "Could not obtain an APNs token: %@";
 "push.log.deactivateFailed" = "Could not deactivate the push device: %@";
+"device.shared.readonlyBadge" = "Shared · Read-only";
+"device.shared.readonly" = "This device is shared by a household member and can only be viewed.";

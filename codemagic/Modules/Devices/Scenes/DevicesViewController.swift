@@ -411,7 +411,10 @@ extension DevicesViewController: UITableViewDelegate {
 
         switch section {
         case .devices where !devices.isEmpty:
-            return UISwipeActionsConfiguration(actions: [deleteAction, editAction])
+            // 共享设备只读：不提供编辑 / 解绑入口，避免先乐观写入再等服务端 404。
+            return devices[indexPath.row].isOwned
+                ? UISwipeActionsConfiguration(actions: [deleteAction, editAction])
+                : nil
         case .rules where !viewModel.rules.isEmpty:
             return UISwipeActionsConfiguration(actions: [deleteAction])
         default:

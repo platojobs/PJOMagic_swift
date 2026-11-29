@@ -98,11 +98,11 @@ final class SavedDeviceStore {
         try database.execute(
             """
             INSERT OR REPLACE INTO saved_devices
-            (id, peripheral_id, platform, external_id, name, advertised_name, remark, group_name, room_id, mac,
+            (id, peripheral_id, platform, external_id, name, advertised_name, remark, group_name, is_owned, room_id, mac,
              vendor, device_type, firmware_version, last_seen_at, server_last_seen_at, created_at, updated_at, deleted_at,
              sync_state, alias_patch, advertised_name_patch, group_patch,
              household_id, remote_room_id, remote_household_id, marked_at, marked_at_patch)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
             """,
             [
                 .text(device.id.uuidString),
@@ -114,6 +114,7 @@ final class SavedDeviceStore {
                 .text(device.advertisedName),
                 .text(device.remark),
                 .text(device.groupName),
+                .integer(device.isOwned ? 1 : 0),
                 device.roomID.map { .text($0.uuidString) } ?? .null,
                 device.mac.map(SQLValue.text) ?? .null,
                 device.vendor.map(SQLValue.text) ?? .null,
@@ -271,6 +272,14 @@ final class SavedDeviceStore {
         return device
     }
 
+    /// 硬删除共享占位：仅限 `is_owned = 0`，绝不误删本人设备。
+    func deleteSharedPlaceholder(id: UUID) throws {
+        try database.execute(
+            "DELETE FROM saved_devices WHERE id = ? AND is_owned = 0;",
+            [.text(id.uuidString)]
+        )
+    }
+
     /// 服务端已删除（tombstone）：本地同步为已删除且不再待上传。
     func applyRemoteDelete(id: UUID, at date: Date) throws {
         try database.execute(
@@ -416,6 +425,7 @@ final class SavedDeviceStore {
             advertisedName: advertisedName,
             remark: remark,
             groupName: groupName,
+            isOwned: (row.integer("is_owned") ?? 1) != 0,
             roomID: row.text("room_id").flatMap(UUID.init(uuidString:)),
             householdID: row.text("household_id").flatMap(UUID.init(uuidString:)),
             remoteRoomID: row.text("remote_room_id"),

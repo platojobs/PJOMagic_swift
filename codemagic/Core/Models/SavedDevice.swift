@@ -72,6 +72,9 @@ struct SavedDevice: Identifiable, Equatable {
     /// 用户别名；用户编辑写入，扫描路径不触碰。
     var remark: String
     var groupName: String
+    /// 是否为本人拥有的设备。从 `/my/devices` 拉回、本地从未创建过的设备视为家庭成员共享，
+    /// 只读展示，禁止改别名 / 分组 / 房间 / 家庭归属，也不参与 push。
+    var isOwned: Bool = true
     /// 本机房间归属；`nil` 表示未分配。与服务端 `remoteRoomID` 通过房间远端 id 映射。
     var roomID: UUID?
     /// 本地家庭归属；`nil` 表示尚未接入家庭 / 离线新增，界面标注「未同步」。
@@ -114,6 +117,7 @@ struct SavedDevice: Identifiable, Equatable {
         advertisedName: String,
         remark: String = "",
         groupName: String = SavedDevice.defaultGroupName,
+        isOwned: Bool = true,
         roomID: UUID? = nil,
         householdID: UUID? = nil,
         remoteRoomID: String? = nil,
@@ -144,6 +148,7 @@ struct SavedDevice: Identifiable, Equatable {
         self.advertisedName = advertisedName
         self.remark = remark
         self.groupName = groupName.isEmpty ? SavedDevice.defaultGroupName : groupName
+        self.isOwned = isOwned
         self.roomID = roomID
         self.householdID = householdID
         self.remoteRoomID = remoteRoomID
@@ -174,6 +179,9 @@ struct SavedDevice: Identifiable, Equatable {
 
     /// 本地已标记解绑、等待服务端 `DELETE` 成功；此时设备仍展示但不可再当作正常记录。
     var isPendingUnbind: Bool { syncState == .pendingDelete && deletedAt == nil }
+
+    /// 共享设备只读：任何元数据 / 归属编辑都必须本地拒绝，不能先乐观写入再等服务端 404。
+    var canEdit: Bool { isOwned }
 
     /// 跨平台设备的展示文案；本机可连接时为 nil。
     var connectUnavailableText: String? {

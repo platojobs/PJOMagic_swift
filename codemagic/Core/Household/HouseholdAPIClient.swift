@@ -3,6 +3,8 @@ import Foundation
 /// 家庭 / 邀请码 / 房间 / 设备归属接口（`PJGoIoT` openapi 0.11.0，后端 v0.15.0）。
 protocol HouseholdAPIServicing {
     func listHouseholds(token: String, completion: @escaping (Result<[Household], HouseholdAPIError>) -> Void)
+    /// 当前用户可见设备基线（契约 0.22.0）：本人设备 + 所在家庭内成员共享的设备。
+    func listMyDevices(token: String, completion: @escaping (Result<[RemoteDevice], HouseholdAPIError>) -> Void)
     func createHousehold(name: String, token: String, completion: @escaping (Result<Household, HouseholdAPIError>) -> Void)
     func updateHousehold(
         householdID: String,
@@ -131,6 +133,28 @@ final class HouseholdAPIClient: HouseholdAPIServicing {
                 do {
                     let payload = try self.decoder.decode(HouseholdListPayload.self, from: response.data)
                     self.deliver(.success(payload.items.compactMap(Self.makeHousehold)), completion)
+                } catch {
+                    self.deliver(.failure(.decoding(error.localizedDescription)), completion)
+                }
+            }
+        }
+    }
+
+    func listMyDevices(
+        token: String,
+        completion: @escaping (Result<[RemoteDevice], HouseholdAPIError>) -> Void
+    ) {
+        send(
+            HTTPRequest(url: endpoint("my/devices"), headers: authHeaders(token: token))
+        ) { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .failure(let error):
+                self.deliver(.failure(error), completion)
+            case .success(let response):
+                do {
+                    let payload = try self.decoder.decode(DeviceListPayload.self, from: response.data)
+                    self.deliver(.success(payload.items), completion)
                 } catch {
                     self.deliver(.failure(.decoding(error.localizedDescription)), completion)
                 }
@@ -770,6 +794,10 @@ final class HouseholdAPIClient: HouseholdAPIServicing {
         let items: [HouseholdPayload]
     }
 
+    private struct DeviceListPayload: Decodable {
+        let items: [RemoteDevice]
+    }
+
     private struct HouseholdPayload: Decodable {
         let id: String
         let name: String
@@ -854,6 +882,13 @@ final class UnavailableHouseholdAPI: HouseholdAPIServicing {
     }
 
     func listHouseholds(token: String, completion: @escaping (Result<[Household], HouseholdAPIError>) -> Void) {
+        completion(.failure(error))
+    }
+
+    func listMyDevices(
+        token: String,
+        completion: @escaping (Result<[RemoteDevice], HouseholdAPIError>) -> Void
+    ) {
         completion(.failure(error))
     }
 

@@ -124,12 +124,14 @@ final class DevicesViewModel {
         devices.first { $0.id == id }
     }
 
+    @discardableResult
     func updateDevice(
         id: UUID,
         remark: String,
         groupName: String
-    ) {
-        guard let index = devices.firstIndex(where: { $0.id == id }) else { return }
+    ) -> Bool {
+        guard let index = devices.firstIndex(where: { $0.id == id }) else { return false }
+        guard devices[index].isOwned else { return false }
         var device = devices[index]
         let newRemark = remark.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedGroup = groupName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -147,12 +149,13 @@ final class DevicesViewModel {
             device.groupPatch = newGroup == SavedDevice.defaultGroupName ? .clear : .set(newGroup)
             changed = true
         }
-        guard changed else { return }
+        guard changed else { return true }
 
         device.updatedAt = Date()
         device.syncState = .pending
         devices[index] = device
         persist(device)
+        return true
     }
 
     func deleteDevice(id: UUID) {

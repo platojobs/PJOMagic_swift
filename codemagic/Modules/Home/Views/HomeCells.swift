@@ -159,6 +159,10 @@ final class DeviceCardCell: UICollectionViewCell {
         } else if isUnsynced {
             timeParts.append(L10n.t("device.sync.unsynced"))
         }
+        if !device.isOwned {
+            // 家庭成员共享的设备：只读展示，明确标注来源与不可编辑。
+            timeParts.append(L10n.t("device.shared.readonlyBadge"))
+        }
         // 卡片宽度有限，第二段（已标记 / 待同步 / 未同步）始终独占一行，
         // 避免默认字号下「已标记」被拆成「已 / 标记」；AX 档同样适用。
         timeLabel.text = timeParts.joined(separator: "\n")

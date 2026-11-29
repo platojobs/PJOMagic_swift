@@ -987,6 +987,138 @@ final class HouseholdTests: XCTestCase {
         )
     }
 
+    // MARK: - 设备基线拉取 / 归属
+
+    func testRefreshDevicesDoesNotOverwritePendingState() throws {
+        let personal = makeHousehold(name: "我的家", personal: true, role: .owner)
+        try householdStore.upsert(personal)
+        metadata.currentHouseholdRemoteID = personal.remoteID
+        let room = Room(name: "书房", sortOrder: 1, remoteID: "r-old", householdID: personal.id, syncState: .synced)
+        try roomStore.upsert(room)
+
+        var edited = makeDevice(roomID: nil, householdID: personal.id)
+        edited.remark = "本地别名"
+        edited.aliasPatch = .set("本地别名")
+        edited.syncState = .pending
+        edited.updatedAt = Date(timeIntervalSince1970: 1_700_000_500)
+        try deviceStore.upsert(edited)
+
+        let unbinding = makeDevice(roomID: nil, householdID: personal.id)
+        try deviceStore.upsert(unbinding)
+        try deviceStore.markPendingUnbind(id: unbinding.id)
+
+        let pendingMove = makeDevice(roomID: room.id, householdID: personal.id)
+        var pendingMoveValue = pendingMove
+        pendingMoveValue.remoteRoomID = "r-old"
+        pendingMoveValue.remoteHouseholdID = personal.remoteID
+        try deviceStore.upsert(pendingMoveValue)
+        try pendingStore.upsert(PendingDeviceAssignment(
+            deviceID: pendingMove.id,
+            platform: pendingMove.platform,
+            externalID: pendingMove.externalID,
+            roomRemoteID: "r-new",
+            householdRemoteID: personal.remoteID,
+            attempts: 0,
+            createdAt: Date(),
+            updatedAt: Date()
+        ))
+
+        let later = Date(timeIntervalSince1970: 1_700_002_000)
+        api.myDevices = [edited, unbinding, pendingMove].map { device in
+            RemoteDevice(
+                id: device.id.uuidString,
+                clientID: "other-client",
+                platform: device.platform,
+                externalID: device.externalID,
+                alias: "云端别名",
+                group: "云端分组",
+                householdID: personal.remoteID,
+                roomID: "r-new",
+                serverLastSeenAt: later,
+                updatedAt: later
+            )
+        }
+
+        service.refreshDevices()
+
+        XCTAssertEqual(api.listDevicesCalls, 1)
+        let reloadedEdit = try deviceStore.fetch(id: edited.id)
+        XCTAssertEqual(reloadedEdit?.remark, "本地别名", "pending 别名不被基线覆盖")
+        XCTAssertEqual(reloadedEdit?.syncState, .pending)
+        XCTAssertEqual(reloadedEdit?.aliasPatch, .set("本地别名"))
+        XCTAssertEqual(reloadedEdit?.updatedAt, edited.updatedAt, "pending 行不得推进 updatedAt")
+        XCTAssertEqual(reloadedEdit?.serverLastSeenAt, later, "只读 lastSeenAt 可以补")
+
+        let reloadedUnbind = try deviceStore.fetch(id: unbinding.id)
+        XCTAssertEqual(reloadedUnbind?.syncState, .pendingDelete, "待解绑不被基线复活")
+        XCTAssertTrue(reloadedUnbind?.isPendingUnbind == true)
+
+        let reloadedMove = try deviceStore.fetch(id: pendingMove.id)
+        XCTAssertEqual(reloadedMove?.roomID, room.id, "待迁移归属不被基线覆盖")
+        XCTAssertEqual(reloadedMove?.remoteRoomID, "r-old")
+        XCTAssertTrue(service.hasPendingAssignment(deviceID: pendingMove.id), "待迁移队列保留")
+        XCTAssertEqual(try deviceStore.fetchPending().map(\.id), [edited.id], "基线不制造新的 push 脏位")
+    }
+
+    func testRefreshDevicesInsertsRemoteOnlyDeviceAsSharedReadonly() throws {
+        let personal = makeHousehold(name: "我的家", personal: true, role: .owner)
+        try householdStore.upsert(personal)
+        metadata.currentHouseholdRemoteID = personal.remoteID
+        let externalID = UUID().uuidString.uppercased()
+        let later = Date(timeIntervalSince1970: 1_700_003_000)
+        api.myDevices = [
+            RemoteDevice(
+                id: UUID().uuidString,
+                clientID: "other-client",
+                platform: "ble",
+                externalID: externalID,
+                alias: "别人家的灯",
+                householdID: nil,
+                roomID: nil,
+                serverLastSeenAt: later,
+                updatedAt: later
+            ),
+        ]
+
+        service.refreshDevices()
+
+        let inserted = try XCTUnwrap(try deviceStore.fetch(platform: "ble", externalID: externalID))
+        XCTAssertFalse(inserted.isOwned, "本地从未创建过的远端设备按共享只读落地")
+        XCTAssertEqual(inserted.syncState, .synced)
+        XCTAssertEqual(inserted.aliasPatch, .absent)
+        XCTAssertTrue(try deviceStore.fetchPending().isEmpty)
+
+        var rejected: AssignmentResult?
+        service.assignDevice(inserted, room: nil) { rejected = $0 }
+        XCTAssertEqual(rejected?.errorMessage, L10n.t("device.shared.readonly"), "共享设备归属修改本地拒绝")
+        XCTAssertTrue(api.patches.isEmpty, "拒绝后不发 PATCH")
+    }
+
+    func testRefreshDevicesTreatsOwnClientDeviceAsOwned() throws {
+        let personal = makeHousehold(name: "我的家", personal: true, role: .owner)
+        try householdStore.upsert(personal)
+        metadata.currentHouseholdRemoteID = personal.remoteID
+        let externalID = UUID().uuidString.uppercased()
+        let later = Date(timeIntervalSince1970: 1_700_004_000)
+        api.myDevices = [
+            RemoteDevice(
+                id: UUID().uuidString,
+                clientID: metadata.clientID,
+                platform: "ble",
+                externalID: externalID,
+                alias: "我的灯",
+                householdID: personal.remoteID,
+                roomID: nil,
+                updatedAt: later
+            ),
+        ]
+
+        service.refreshDevices()
+
+        let inserted = try XCTUnwrap(try deviceStore.fetch(platform: "ble", externalID: externalID))
+        XCTAssertTrue(inserted.isOwned, "本机 clientId 写入的设备视为本人所有")
+    }
+
     private func makeHousehold(
         name: String,
         personal: Bool,
@@ -1026,6 +1158,9 @@ final class HouseholdTests: XCTestCase {
 /// 家庭接口替身：记录调用并按预设返回，便于验证顺序与重试。
 final class FakeHouseholdAPI: HouseholdAPIServicing {
     var households: [Household] = []
+    var myDevices: [RemoteDevice] = []
+    var listDevicesError: HouseholdAPIError?
+    private(set) var listDevicesCalls = 0
     var roomsByHousehold: [String: [RemoteHouseholdRoom]] = [:]
     var members: [HouseholdMember] = []
     var nextRoomIDs: [String] = []
@@ -1060,6 +1195,18 @@ final class FakeHouseholdAPI: HouseholdAPIServicing {
 
     func listHouseholds(token: String, completion: @escaping (Result<[Household], HouseholdAPIError>) -> Void) {
         completion(.success(households))
+    }
+
+    func listMyDevices(
+        token: String,
+        completion: @escaping (Result<[RemoteDevice], HouseholdAPIError>) -> Void
+    ) {
+        listDevicesCalls += 1
+        if let listDevicesError {
+            completion(.failure(listDevicesError))
+            return
+        }
+        completion(.success(myDevices))
     }
 
     func createHousehold(name: String, token: String, completion: @escaping (Result<Household, HouseholdAPIError>) -> Void) {

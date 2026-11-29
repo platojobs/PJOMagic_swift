@@ -322,7 +322,7 @@ final class ReadingsStoreTests: XCTestCase {
         defer { migrated.close() }
 
         let version = try migrated.query("PRAGMA user_version;").first?.integer("user_version")
-        XCTAssertEqual(version, 18, "迁移后版本为 18")
+        XCTAssertEqual(version, 19, "迁移后版本为 19")
 
         let store = ReadingsStore(database: migrated)
         let reading = DeviceReading(

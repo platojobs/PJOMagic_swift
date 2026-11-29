@@ -13,11 +13,11 @@
 
 | 项 | 结果 |
 | --- | --- |
-| 版本 | **v0.31.18**（`MARKETING_VERSION 0.31.18`，`CURRENT_PROJECT_VERSION 59`，tag `v0.31.18`） |
-| 本版主题 | 家庭页支持 owner 解散家庭：红色入口 + 二次确认写清成员 / 房间 / 邀请码清理与设备回个人家庭；`DELETE /households/{id}` 返回 204 后才本地级联清理，个人家庭与非 owner 不显示入口 |
+| 版本 | **v0.31.19**（`MARKETING_VERSION 0.31.19`，`CURRENT_PROJECT_VERSION 60`，tag `v0.31.19`） |
+| 本版主题 | 设备集合与归属对齐：进入 / 切换家庭全量拉取 `GET /my/devices`，不覆盖 pending / 待解绑 / 待迁移；远端新增设备按共享只读落地，非本人设备改别名 / 分组 / 房间 / 家庭 / 标记在本地直接拒绝，不产生 push |
 | 五模块 | 首页 / 智能 / 产品 / 市场 / 我的；设备管理并入首页，规则与场景集中在「智能」 |
-| 核心能力 | BLE 扫描 / 连接 / 四特征读数采集、服务端类型目录、1h–30d 图表、家庭与房间、跨家庭设备迁移、解散家庭、真实解绑与同步、推送注册、中英双语与动态字体 |
-| 单元测试 | **540 个用例，0 失败**（Xcode 27.2 / iPhone 17 模拟器，`** TEST SUCCEEDED **`；新增解散成功级联 / 服务端失败保持原状 / 个人家庭与非 owner 拦截用例） |
+| 核心能力 | BLE 扫描 / 连接 / 四特征读数采集、服务端类型目录、1h–30d 图表、家庭与房间、跨家庭设备迁移、解散家庭、设备基线同步、共享设备只读、真实解绑与同步、推送注册、中英双语与动态字体 |
+| 单元测试 | **544 个用例，0 失败**（Xcode 27.2 / iPhone 17 模拟器，`** TEST SUCCEEDED **`；新增基线不覆盖 pending、共享设备只读拒绝且不产生 push 用例） |
 | e2e | **473 通过 / 0 跳过 / 0 失败**（本地与 CI 均为 `PJGoIoT` v0.27.0，fixture） |
 | 模拟器构建 | `** BUILD SUCCEEDED **` |
 | CI | [main run 46224099194](https://github.com/platojobs/codemagic/actions/runs/46224099194) / [tag run 46224104022](https://github.com/platojobs/codemagic/actions/runs/46224104022)，均 success；CI e2e 实际后端 v0.27.0，presence 硬断言通过 |
@@ -32,7 +32,7 @@
 
 | 页面 | iPhone | 大字号 / 特殊态 |
 | --- | --- | --- |
-| 首页 | [home.png](docs/screenshots/home.png) · [底部](docs/screenshots/home-bottom.png) · [200%](docs/screenshots/home-200.png) | [AX](docs/screenshots/home-ax.png) · [AX 底部](docs/screenshots/home-ax-bottom.png) · [待解绑](docs/screenshots/device-unbind-pending.png) · [移入家庭](docs/screenshots/move-household.png) |
+| 首页 | [home.png](docs/screenshots/home.png) · [底部](docs/screenshots/home-bottom.png) · [200%](docs/screenshots/home-200.png) | [AX](docs/screenshots/home-ax.png) · [AX 底部](docs/screenshots/home-ax-bottom.png) · [待解绑](docs/screenshots/device-unbind-pending.png) · [移入家庭](docs/screenshots/move-household.png) · [共享只读](docs/screenshots/shared-readonly.png) |
 | 产品 | [products.png](docs/screenshots/products.png) | [详情](docs/screenshots/product-detail.png) |
 | 市场 | [market.png](docs/screenshots/market.png) | — |
 | 我的 | [profile.png](docs/screenshots/profile.png) | [账号与数据](docs/screenshots/account-data.png) · [会话](docs/screenshots/sessions.png) |
@@ -52,6 +52,8 @@
 - 已保存设备卡片：备注名、连接状态、最近读数、信号条、最后出现时间；按房间分段，房间标题可展开 / 收起，「未分配」固定最后。
 - 搜索别名 / 广播名 / 型号 / 标识符；排序最近出现 / 名称 / 信号 / 添加时间，默认最近出现并持久化。
 - 卡片长按「详情 / 移入房间 / 移入家庭 / 编辑 / 删除」；点卡片进详情。删除走真实 `DELETE /my/devices/{platform}/{externalId}`：服务端 204 / 404 后才隐藏；离线或失败保留卡片并标「待解绑」，同步前自动重试，长按可手动重试。
+- 设备基线：进入 / 切换家庭全量拉取 `GET /my/devices`；本地已存在的行保留 pending / 待解绑 / 待迁移归属，本地没有的远端设备按共享只读落地，服务端不再返回的共享占位本地清理。
+- 共享只读：非本人设备禁止改别名 / 分组 / 房间 / 家庭归属 / 标记，界面标注「共享 · 只读」，本地拒绝且不产生 push，不会凭空造出个人记录。
 - 家庭归属：在共享家庭内扫描保存会立即归入当前家庭；「移入家庭」可把设备迁移到其他家庭，目标家庭房间需重新分配。离线先落本机并进归属队列，403 / 404 等终态失败回滚本机归属并提示，不会静默消失。
 - 今日告警摘要取当天真实触发条数；下方快捷场景横向卡，点击执行并提示结果。
 - 空态真实：无房间、房间内无设备、搜索无结果分别给主行动。
@@ -156,4 +158,4 @@ e2e 默认端口 8080，被占用回退 18080，也可 `E2E_PORT=18080`；后端
 | [docs/app-privacy.md](docs/app-privacy.md) | `PrivacyInfo.xcprivacy` 与代码位置逐项对照，含必需理由 API |
 | [codemagic/Resources/PrivacyInfo.xcprivacy](codemagic/Resources/PrivacyInfo.xcprivacy) | 实际打包进 App 的隐私清单 |
 
-当前版本 `v0.31.18`（build 59），未上传 App Store Connect、无审核记录。
+当前版本 `v0.31.19`（build 60），未上传 App Store Connect、无审核记录。

@@ -298,8 +298,15 @@ final class HomeDashboardViewModel {
         devices.first { $0.id == id }
     }
 
-    func updateDevice(id: UUID, remark: String, groupName: String) {
-        guard let index = devices.firstIndex(where: { $0.id == id }) else { return }
+    /// 返回 false 表示本地拒绝（共享设备只读），不写库、不产生 push。
+    @discardableResult
+    func updateDevice(id: UUID, remark: String, groupName: String) -> Bool {
+        guard let index = devices.firstIndex(where: { $0.id == id }) else { return false }
+        guard devices[index].isOwned else {
+            lastNotice = L10n.t("device.shared.readonly")
+            onChange?()
+            return false
+        }
         var device = devices[index]
         let newRemark = remark.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedGroup = groupName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -315,7 +322,7 @@ final class HomeDashboardViewModel {
             device.groupPatch = newGroup == SavedDevice.defaultGroupName ? .clear : .set(newGroup)
             changed = true
         }
-        guard changed else { return }
+        guard changed else { return true }
         device.updatedAt = Date()
         device.syncState = .pending
         do {
@@ -325,6 +332,7 @@ final class HomeDashboardViewModel {
             lastError = .database(L10n.f("devices.saveFailed", String(describing: error)))
             onChange?()
         }
+        return true
     }
 
     /// 解绑设备：服务端确认后才隐藏；离线或失败落「待解绑」，联网后由同步重试。
@@ -419,8 +427,14 @@ final class HomeDashboardViewModel {
 
     /// 移入 / 移出房间：先落本机，再由 `HouseholdService` 用 PATCH 上报；
     /// 归属不走 push，可重试失败保留 pending，下次同步自动补报。
-    func moveDevice(id: UUID, to roomID: UUID?) {
-        guard let device = devices.first(where: { $0.id == id }) else { return }
+    @discardableResult
+    func moveDevice(id: UUID, to roomID: UUID?) -> Bool {
+        guard let device = devices.first(where: { $0.id == id }) else { return false }
+        guard device.isOwned else {
+            lastNotice = L10n.t("device.shared.readonly")
+            onChange?()
+            return false
+        }
         let targetRoom = roomID.flatMap { target in rooms.first(where: { $0.id == target }) }
         guard let householdService else {
             do {
@@ -430,7 +444,7 @@ final class HomeDashboardViewModel {
                 lastError = .database(L10n.f("room.moveFailed", String(describing: error)))
                 onChange?()
             }
-            return
+            return true
         }
         householdService.assignDevice(device, room: targetRoom) { [weak self] result in
             guard let self else { return }
@@ -440,6 +454,7 @@ final class HomeDashboardViewModel {
             self.reload()
         }
         reload()
+        return true
     }
 
     /// 可迁移到的家庭：排除设备当前家庭；个人家庭对未归属设备不提供（等价于不变）。
@@ -451,11 +466,17 @@ final class HomeDashboardViewModel {
         }
     }
 
-    func moveDevice(id: UUID, toHouseholdID householdID: UUID) {
+    @discardableResult
+    func moveDevice(id: UUID, toHouseholdID householdID: UUID) -> Bool {
         guard let device = devices.first(where: { $0.id == id }),
               let target = households.first(where: { $0.id == householdID }),
               let householdService
-        else { return }
+        else { return false }
+        guard device.isOwned else {
+            lastNotice = L10n.t("device.shared.readonly")
+            onChange?()
+            return false
+        }
         householdService.moveDevice(device, to: target) { [weak self] result in
             guard let self else { return }
             if let message = result.errorMessage {
@@ -466,6 +487,7 @@ final class HomeDashboardViewModel {
         }
         // 先落本机：设备立刻从当前家庭列表消失，服务端失败由归属队列重试。
         reload()
+        return true
     }
 
     // MARK: - Private

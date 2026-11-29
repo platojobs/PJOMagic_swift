@@ -186,6 +186,9 @@ final class SQLiteDatabase {
         if version < 18 {
             try migrateToVersion18()
         }
+        if version < 19 {
+            try migrateToVersion19()
+        }
     }
 
     /// v1：五张业务表，均含 `id / updated_at / deleted_at / sync_state`。
@@ -781,6 +784,19 @@ final class SQLiteDatabase {
             script += "ALTER TABLE saved_devices ADD COLUMN server_last_seen_at REAL;\n"
         }
         script += "PRAGMA user_version = 18;"
+        try executeScript(script)
+    }
+
+    /// v19：设备归属标记。旧行默认视为本人拥有，避免升级后突然只读；
+    /// 从 `/my/devices` 基线拉回、本地从未创建过的设备显式写 0（共享只读）。
+    private func migrateToVersion19() throws {
+        let columns = Set(try performQuery("PRAGMA table_info(saved_devices);", [])
+            .compactMap { $0.text("name") })
+        var script = ""
+        if !columns.isEmpty, !columns.contains("is_owned") {
+            script += "ALTER TABLE saved_devices ADD COLUMN is_owned INTEGER NOT NULL DEFAULT 1;\n"
+        }
+        script += "PRAGMA user_version = 19;"
         try executeScript(script)
     }
 
