@@ -20,7 +20,7 @@
 | 单元测试 | **565 个用例，0 失败**（Xcode 27.2 / iPhone 17 模拟器，`** TEST SUCCEEDED **`；新增归属增量重新分桶、不可见共享占位不落地 / 硬删、显式 `null` 清归属、待解绑与 pending 三态保护用例） |
 | e2e | **493 通过 / 0 跳过 / 0 失败**（本地与 CI 均为 `PJGoIoT` v0.30.0，fixture；新增旧成员定向归属快照、新家庭归属、`updatedAt` / `serverSeq` 推进与 seq 严格单调断言） |
 | 模拟器构建 | `** BUILD SUCCEEDED **` |
-| CI | [main run 46236945053](https://github.com/platojobs/codemagic/actions/runs/46236945053) / [tag run 46236951081](https://github.com/platojobs/codemagic/actions/runs/46236951081)，均 success；CI e2e 实际后端 v0.29.0 |
+| CI | [main run 46240527991](https://github.com/platojobs/codemagic/actions/runs/46240527991) / [tag run 46240537445](https://github.com/platojobs/codemagic/actions/runs/46240537445)，均 success；CI e2e 实际后端 v0.30.0 |
 | 真机 / 签名 | **未验证**：无真机、无 Apple 开发者账号；BLE、后台任务、APNs 需真机自测 |
 | 上架 | **未上架**：材料已备，无 App Store Connect 上传与审核记录 |
 
