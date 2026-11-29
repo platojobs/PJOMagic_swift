@@ -142,7 +142,7 @@ final class PersistenceTests: XCTestCase {
         let rule = DeviceRule(
             name: "高温告警",
             trigger: .readingThreshold,
-            metric: .temperature,
+            metric: .temperatureCelsius,
             comparison: .greaterOrEqual,
             readingThreshold: 30,
             consecutive: 3,
@@ -152,7 +152,7 @@ final class PersistenceTests: XCTestCase {
         let loaded = try XCTUnwrap(store.fetchAll().first)
 
         XCTAssertEqual(loaded.trigger, .readingThreshold)
-        XCTAssertEqual(loaded.metric, .temperature)
+        XCTAssertEqual(loaded.metric, .temperatureCelsius)
         XCTAssertEqual(loaded.comparison, .greaterOrEqual)
         XCTAssertEqual(loaded.readingThreshold, 30)
         XCTAssertEqual(loaded.consecutive, 3)

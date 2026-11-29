@@ -64,7 +64,7 @@ final class ReadingParserTests: XCTestCase {
     func testTemperatureScaledCentiseconds() {
         // 2350 = 23.50 ℃
         let result = ReadingParser.parse(sample(.temperature, [0x2E, 0x09]))
-        XCTAssertEqual(result.readings, [ParsedReading(metric: .temperature, value: 23.5, unit: "℃")])
+        XCTAssertEqual(result.readings, [ParsedReading(metric: .temperatureCelsius, value: 23.5, unit: "℃")])
     }
 
     func testTemperatureNegativeScaledCentiseconds() {
@@ -77,7 +77,7 @@ final class ReadingParserTests: XCTestCase {
     func testTemperatureHalfPrecisionFallback() {
         // binary16: 0x4200 = 3.0；按 0.01℃ 缩放则是 168.96，超出合理范围后回退半精度。
         let result = ReadingParser.parse(sample(.temperature, [0x00, 0x42]))
-        XCTAssertEqual(result.readings, [ParsedReading(metric: .temperature, value: 3.0, unit: "℃")])
+        XCTAssertEqual(result.readings, [ParsedReading(metric: .temperatureCelsius, value: 3.0, unit: "℃")])
     }
 
     func testTemperatureFloat32() {
@@ -107,13 +107,13 @@ final class ReadingParserTests: XCTestCase {
 
     func testNordicMetricValue() {
         let result = ReadingParser.parse(sample(.nordicUART, Array("temperature=23.5".utf8)))
-        XCTAssertEqual(result.readings, [ParsedReading(metric: .temperature, value: 23.5, unit: "℃")])
+        XCTAssertEqual(result.readings, [ParsedReading(metric: .temperatureCelsius, value: 23.5, unit: "℃")])
         XCTAssertTrue(result.failures.isEmpty)
     }
 
-    func testNordicUnknownMetricBecomesOther() {
+    func testNordicUnknownMetricIsPreserved() {
         let result = ReadingParser.parse(sample(.nordicUART, Array("lux=120".utf8)))
-        XCTAssertEqual(result.readings, [ParsedReading(metric: .other, value: 120, unit: "")])
+        XCTAssertEqual(result.readings, [ParsedReading(metric: ReadingMetric(rawValue: "lux"), value: 120, unit: "")])
     }
 
     func testNordicPlainNumericLine() {
@@ -199,7 +199,7 @@ final class ReadingsStoreTests: XCTestCase {
     func testDuplicateInsertIsIgnored() throws {
         let reading = DeviceReading(
             deviceID: UUID(),
-            metric: .temperature,
+            metric: .temperatureCelsius,
             value: 20,
             unit: "℃",
             recordedAt: Date(timeIntervalSince1970: 10)
@@ -209,7 +209,7 @@ final class ReadingsStoreTests: XCTestCase {
         XCTAssertEqual(try store.count(deviceID: reading.deviceID), 1)
     }
 
-    func testAvailableMetricsUsesWhitelistOrderAndUnknownFallsBackToOther() throws {
+    func testAvailableMetricsUsesWhitelistOrderAndPreservesUnknown() throws {
         let deviceID = UUID()
         let now = Date()
         for metric in [ReadingMetric.other, .battery, .heartRate] {
@@ -217,7 +217,7 @@ final class ReadingsStoreTests: XCTestCase {
                 DeviceReading(deviceID: deviceID, metric: metric, value: 1, unit: metric.defaultUnit, recordedAt: now)
             )
         }
-        // 手工写入一个白名单外指标，读取侧必须归一为 other。
+        // 手工写入一个白名单外指标，读取侧必须原样保留，不能折叠成 other。
         try testDatabase.database.execute(
             """
             INSERT INTO readings (id, device_id, metric, value, unit, recorded_at, sync_state)
@@ -235,7 +235,11 @@ final class ReadingsStoreTests: XCTestCase {
         )
 
         let metrics = try store.availableMetrics(deviceID: deviceID)
-        XCTAssertEqual(metrics, [.battery, .heartRate, .other], "按白名单顺序，且未知指标归一为 other")
+        XCTAssertEqual(
+            metrics,
+            [.heartRate, .battery, ReadingMetric(rawValue: "lux"), .other],
+            "白名单顺序在前，未知指标原样保留"
+        )
     }
 
     func testPendingFetchAndMarkSynced() throws {
@@ -266,15 +270,15 @@ final class ReadingsStoreTests: XCTestCase {
         let old = now.addingTimeInterval(-8 * 24 * 60 * 60)
 
         let syncedOld = DeviceReading(
-            deviceID: deviceID, metric: .temperature, value: 1, unit: "℃",
+            deviceID: deviceID, metric: .temperatureCelsius, value: 1, unit: "℃",
             recordedAt: old, syncState: .synced
         )
         let pendingOld = DeviceReading(
-            deviceID: deviceID, metric: .temperature, value: 2, unit: "℃",
+            deviceID: deviceID, metric: .temperatureCelsius, value: 2, unit: "℃",
             recordedAt: old, syncState: .pending
         )
         let syncedNew = DeviceReading(
-            deviceID: deviceID, metric: .temperature, value: 3, unit: "℃",
+            deviceID: deviceID, metric: .temperatureCelsius, value: 3, unit: "℃",
             recordedAt: now.addingTimeInterval(-60), syncState: .synced
         )
         try store.insert(syncedOld)
@@ -327,7 +331,7 @@ final class ReadingsStoreTests: XCTestCase {
         let store = ReadingsStore(database: migrated)
         let reading = DeviceReading(
             deviceID: UUID(),
-            metric: .humidity,
+            metric: .relativeHumidity,
             value: 45,
             unit: "%",
             recordedAt: Date(timeIntervalSince1970: 10)
@@ -447,7 +451,7 @@ final class ReadingsIngestorTests: XCTestCase {
         let rule = DeviceRule(
             name: "高温告警",
             trigger: .readingThreshold,
-            metric: .temperature,
+            metric: .temperatureCelsius,
             comparison: .greaterOrEqual,
             readingThreshold: 30,
             consecutive: 2,
@@ -474,7 +478,7 @@ final class ReadingsIngestorTests: XCTestCase {
         let rule = DeviceRule(
             name: "高温告警",
             trigger: .readingThreshold,
-            metric: .temperature,
+            metric: .temperatureCelsius,
             comparison: .greaterOrEqual,
             readingThreshold: 30,
             consecutive: 1,
@@ -501,7 +505,7 @@ final class ReadingsIngestorTests: XCTestCase {
         let rule = DeviceRule(
             name: "停用规则",
             trigger: .readingThreshold,
-            metric: .temperature,
+            metric: .temperatureCelsius,
             comparison: .greaterOrEqual,
             readingThreshold: 30,
             consecutive: 1,

@@ -595,7 +595,7 @@ final class SyncEngineTests: XCTestCase {
     func testUnbindDeviceSuccessTombstonesAndRemovesReadings() throws {
         let device = makeSavedDevice(name: "解绑设备")
         try savedDeviceStore.upsert(device)
-        let reading = DeviceReading(deviceID: device.id, metric: .temperature, value: 21, unit: "℃")
+        let reading = DeviceReading(deviceID: device.id, metric: .temperatureCelsius, value: 21, unit: "℃")
         try readingsStore.insert(reading)
         try readingsStore.markSynced(ids: [reading.id])
         tokenStore.session = AnonymousSession(userID: "user-1", token: "token-1")
@@ -611,7 +611,7 @@ final class SyncEngineTests: XCTestCase {
         let tombstone = try XCTUnwrap(savedDeviceStore.fetch(id: device.id))
         XCTAssertNotNil(tombstone.deletedAt)
         XCTAssertEqual(tombstone.syncState, .synced)
-        XCTAssertTrue(try readingsStore.fetchRecent(deviceID: device.id, metric: .temperature).isEmpty)
+        XCTAssertTrue(try readingsStore.fetchRecent(deviceID: device.id, metric: .temperatureCelsius).isEmpty)
     }
 
     func testUnbindOfflineKeepsPendingVisibleThenSyncRetries() throws {

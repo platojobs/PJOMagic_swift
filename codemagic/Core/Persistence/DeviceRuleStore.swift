@@ -68,7 +68,7 @@ final class DeviceRuleStore {
             name: row.text("name") ?? "",
             trigger: RuleTrigger(rawValue: row.text("trigger") ?? "") ?? .disconnect,
             threshold: Int(row.integer("threshold") ?? -80),
-            metric: row.text("metric").flatMap(ReadingMetric.init(rawValue:)),
+            metric: row.text("metric").map(ReadingMetric.normalized),
             comparison: RuleComparison(rawValue: row.text("comparison") ?? "") ?? .lessOrEqual,
             readingThreshold: row.double("reading_threshold") ?? 0,
             consecutive: Int(row.integer("consecutive") ?? 1),

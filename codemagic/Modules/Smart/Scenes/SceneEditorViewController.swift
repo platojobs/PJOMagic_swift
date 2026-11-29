@@ -10,7 +10,7 @@ final class SceneEditorViewController: UIViewController {
     private var selectedTriggerKind = 0
     private var selectedDevice: SavedDevice?
     /// 服务端指标 id 原样保留（如 `temperature_celsius`），避免编辑后把它改写成客户端枚举。
-    private var selectedMetricKey: String = ReadingMetric.temperature.rawValue
+    private var selectedMetricKey: String = ReadingMetric.temperatureCelsius.rawValue
     /// 目录设备类型原样保留，界面只显示可读名。
     private var selectedDeviceType: String = ""
     private var selectedComparator: SceneComparator = .gte
@@ -257,7 +257,9 @@ final class SceneEditorViewController: UIViewController {
             selectedDevice = device(for: reference)
             selectedDeviceType = deviceType
             deviceTypeField.text = SceneDeviceTypeName.displayName(deviceType)
-            selectedMetricKey = metric.isEmpty ? ReadingMetric.temperature.rawValue : metric
+            selectedMetricKey = metric.isEmpty
+                ? ReadingMetric.temperatureCelsius.rawValue
+                : MetricCatalog.canonicalOrPreserved(metric)
             updateMetricButton()
             comparatorControl.selectedSegmentIndex = SceneComparator.allCases.firstIndex(of: comparator) ?? 3
             thresholdField.text = SceneNumber.text(threshold)
@@ -486,16 +488,12 @@ final class SceneEditorViewController: UIViewController {
         metricButton.accessibilityLabel = title
     }
 
-    /// 服务端指标 id → 可读名称：已知指标走统一映射，未知 id 原样展示，
-    /// 绝不把未知指标折叠成「其他」后写回（否则会把 `temperature_celsius` 改坏）。
+    /// 服务端指标 id → 可读名称，统一走 `MetricCatalog`；未知 id 原样展示，
+    /// 绝不把未知指标折叠成「其他」后写回。
     static func metricTitle(for raw: String) -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return ReadingMetric.other.displayName }
-        let known = SceneTrigger.displayMetricName(trimmed)
-        if known != trimmed { return known }
-        // 体重 / 步频 / 速度等服务端指标不在场景别名表里，用统一读数展示映射兜底。
-        let presentation = ReadingMetricPresentation.title(rawMetric: trimmed, fallback: .other)
-        return presentation == ReadingMetric.other.displayName ? trimmed : presentation
+        return MetricCatalog.displayName(for: trimmed)
     }
 
     private func updateWeekdayButtons() {

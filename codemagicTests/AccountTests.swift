@@ -395,7 +395,7 @@ final class AccountTests: XCTestCase {
         try deviceStore.upsert(deleted)
         try deviceStore.applyRemoteDelete(id: deleted.id, at: Date())
         try deviceStore.markSynced(ids: [active.id, deleted.id], at: Date())
-        try readingsStore.insert(DeviceReading(deviceID: active.id, metric: .temperature, value: 21, unit: "℃"))
+        try readingsStore.insert(DeviceReading(deviceID: active.id, metric: .temperatureCelsius, value: 21, unit: "℃"))
         try readingsStore.insert(DeviceReading(deviceID: active.id, metric: .battery, value: 80, unit: "%"))
         try readingsStore.markSynced(ids: try readingsStore.fetchPending().map(\.id))
 
@@ -867,7 +867,7 @@ final class AccountTests: XCTestCase {
     private func seedAllBusinessTables() throws {
         let device = makeSavedDevice(name: "设备")
         try deviceStore.upsert(device)
-        try readingsStore.insert(DeviceReading(deviceID: device.id, metric: .temperature, value: 20, unit: "℃"))
+        try readingsStore.insert(DeviceReading(deviceID: device.id, metric: .temperatureCelsius, value: 20, unit: "℃"))
         try DeviceRuleStore(database: testDatabase.database).upsert(
             DeviceRule(name: "断连告警", trigger: .disconnect)
         )

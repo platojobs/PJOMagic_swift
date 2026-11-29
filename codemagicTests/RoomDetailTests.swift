@@ -48,7 +48,7 @@ final class RoomDetailTests: XCTestCase {
         }
         try readingsStore.insert(DeviceReading(
             deviceID: marked.id,
-            metric: .temperature,
+            metric: .temperatureCelsius,
             value: 24.5,
             unit: "℃",
             recordedAt: now.addingTimeInterval(-120),
@@ -425,7 +425,7 @@ final class RoomDetailTests: XCTestCase {
         try deviceStore.upsert(device)
         let cloud = FakeCloudReadings()
         cloud.states[cloudKey(for: device)] = .available(CloudLatestReading(
-            metric: .temperature,
+            metric: .temperatureCelsius,
             rawMetric: "temperature_celsius",
             value: 24.5,
             unit: "celsius",
@@ -453,7 +453,7 @@ final class RoomDetailTests: XCTestCase {
         try deviceStore.upsert(device)
         try readingsStore.insert(DeviceReading(
             deviceID: device.id,
-            metric: .temperature,
+            metric: .temperatureCelsius,
             value: 21.2,
             unit: "℃",
             recordedAt: now.addingTimeInterval(-120),
@@ -461,7 +461,7 @@ final class RoomDetailTests: XCTestCase {
         ))
         let cloud = FakeCloudReadings()
         cloud.states[cloudKey(for: device)] = .available(CloudLatestReading(
-            metric: .humidity,
+            metric: .relativeHumidity,
             rawMetric: "relative_humidity",
             value: 52,
             unit: "%",

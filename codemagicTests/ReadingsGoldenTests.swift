@@ -93,12 +93,12 @@ final class ReadingGoldenTableTests: XCTestCase {
 
     /// `2A 08` → sint16 小端 2090 → 20.90 ℃。
     func testTemperatureScaled20_90() {
-        assertSingle(.temperature, [0x2A, 0x08], metric: .temperature, value: 20.90, unit: "℃")
+        assertSingle(.temperature, [0x2A, 0x08], metric: .temperatureCelsius, value: 20.90, unit: "℃")
     }
 
     /// `70 FE` → sint16 小端 -400 → -4.00 ℃。
     func testTemperatureNegative4() {
-        assertSingle(.temperature, [0x70, 0xFE], metric: .temperature, value: -4.00, unit: "℃")
+        assertSingle(.temperature, [0x70, 0xFE], metric: .temperatureCelsius, value: -4.00, unit: "℃")
     }
 
     /// `00 4A`：按 0.01 ℃ 解释为 189.44 ℃（越界），回退 IEEE-754 binary16。
@@ -107,22 +107,22 @@ final class ReadingGoldenTableTests: XCTestCase {
     /// 黄金表此行的期望「20.0」与位型不符，视为笔误；两种位型都已固化为用例，
     /// 实现不做任何针对 `0x4A00` 的特殊硬编码（详见汇总与 consistency.md 脚注）。
     func testTemperatureHalfPrecisionBits0x4A00() {
-        assertSingle(.temperature, [0x00, 0x4A], metric: .temperature, value: 12.0, unit: "℃")
+        assertSingle(.temperature, [0x00, 0x4A], metric: .temperatureCelsius, value: 12.0, unit: "℃")
     }
 
     /// `00 4D` → 0.01 ℃ 解释为 197.12 ℃（越界），回退 binary16 → 20.0 ℃。
     func testTemperatureHalfPrecision20Degrees() {
-        assertSingle(.temperature, [0x00, 0x4D], metric: .temperature, value: 20.0, unit: "℃")
+        assertSingle(.temperature, [0x00, 0x4D], metric: .temperatureCelsius, value: 20.0, unit: "℃")
     }
 
     /// `00 00 C0 3F` → float32 小端 1.5 ℃。
     func testTemperatureFloat32OnePointFive() {
-        assertSingle(.temperature, [0x00, 0x00, 0xC0, 0x3F], metric: .temperature, value: 1.5, unit: "℃")
+        assertSingle(.temperature, [0x00, 0x00, 0xC0, 0x3F], metric: .temperatureCelsius, value: 1.5, unit: "℃")
     }
 
     /// `FF FF` → sint16 -1 → -0.01 ℃；落在合理区间，绝不按半精度当成 NaN 丢弃。
     func testTemperatureMinusZeroPointZeroOne() {
-        assertSingle(.temperature, [0xFF, 0xFF], metric: .temperature, value: -0.01, unit: "℃")
+        assertSingle(.temperature, [0xFF, 0xFF], metric: .temperatureCelsius, value: -0.01, unit: "℃")
     }
 
     // MARK: - Nordic UART TX
@@ -132,7 +132,7 @@ final class ReadingGoldenTableTests: XCTestCase {
         assertSingle(
             .nordicUART,
             Array("temperature=23.5".utf8),
-            metric: .temperature,
+            metric: .temperatureCelsius,
             value: 23.5,
             unit: "℃"
         )
@@ -153,7 +153,7 @@ final class ReadingGoldenTableTests: XCTestCase {
         let parsed = result(.nordicUART, Array("temperature=23.5\nbattery=88\nxx".utf8))
         XCTAssertEqual(parsed.readings.count, 2, "前两行各一条读数")
         XCTAssertEqual(parsed.failures.count, 1, "只丢弃非法行")
-        XCTAssertEqual(parsed.readings[0].metric, .temperature)
+        XCTAssertEqual(parsed.readings[0].metric, .temperatureCelsius)
         XCTAssertEqual(parsed.readings[0].value, 23.5, accuracy: 1e-9)
         XCTAssertEqual(parsed.readings[0].unit, "℃")
         XCTAssertEqual(parsed.readings[1].metric, .battery)

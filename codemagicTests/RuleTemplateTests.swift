@@ -25,33 +25,33 @@ final class RuleTemplateTests: XCTestCase {
     }
 
     func testTemplatesOnlyUseMetricsActuallyPresent() {
-        let templates = RuleTemplateCatalog.templates(for: [.temperature, .battery])
+        let templates = RuleTemplateCatalog.templates(for: [.temperatureCelsius, .battery])
 
-        XCTAssertEqual(templates.map(\.metric), [.temperature, .battery])
+        XCTAssertEqual(templates.map(\.metric), [.temperatureCelsius, .battery])
         XCTAssertEqual(templates.map(\.threshold), [30, 20])
         XCTAssertEqual(templates.map(\.comparison), [.greaterThan, .lessThan])
         // 湿度 / 心率 / CO₂ 没有出现过，不得凭空列出。
-        XCTAssertFalse(templates.contains { $0.metric == .humidity })
+        XCTAssertFalse(templates.contains { $0.metric == .relativeHumidity })
         XCTAssertFalse(templates.contains { $0.metric == .heartRate })
         XCTAssertFalse(templates.contains { $0.metric == .co2 })
     }
 
     func testUnsupportedMetricsProduceNoTemplate() {
-        XCTAssertTrue(RuleTemplateCatalog.templates(for: [.pressure, .other]).isEmpty)
-        XCTAssertNil(RuleTemplateCatalog.preset(for: .pressure))
+        XCTAssertTrue(RuleTemplateCatalog.templates(for: [.pressureHpa, .other]).isEmpty)
+        XCTAssertNil(RuleTemplateCatalog.preset(for: .pressureHpa))
         XCTAssertNil(RuleTemplateCatalog.preset(for: .other))
     }
 
     func testPresetThresholdsMatchAndroidDefaults() {
-        XCTAssertEqual(RuleTemplateCatalog.preset(for: .temperature)?.threshold, 30)
-        XCTAssertEqual(RuleTemplateCatalog.preset(for: .humidity)?.threshold, 70)
+        XCTAssertEqual(RuleTemplateCatalog.preset(for: .temperatureCelsius)?.threshold, 30)
+        XCTAssertEqual(RuleTemplateCatalog.preset(for: .relativeHumidity)?.threshold, 70)
         XCTAssertEqual(RuleTemplateCatalog.preset(for: .battery)?.threshold, 20)
         XCTAssertEqual(RuleTemplateCatalog.preset(for: .heartRate)?.threshold, 120)
         XCTAssertEqual(RuleTemplateCatalog.preset(for: .co2)?.threshold, 1000)
     }
 
     func testTemplateTitleAndDetailCarryMetricNameAndUnit() {
-        let template = RuleTemplate(metric: .temperature, comparison: .greaterThan, threshold: 30, consecutive: 1)
+        let template = RuleTemplate(metric: .temperatureCelsius, comparison: .greaterThan, threshold: 30, consecutive: 1)
 
         XCTAssertTrue(template.title.contains("30"), template.title)
         XCTAssertTrue(template.title.contains("℃"), template.title)
@@ -86,7 +86,7 @@ final class RuleTemplateTests: XCTestCase {
         try savedDeviceStore.upsert(device)
         try readingsStore.insert(DeviceReading(
             deviceID: device.id,
-            metric: .temperature,
+            metric: .temperatureCelsius,
             value: 26.5,
             unit: "℃"
         ))
@@ -100,7 +100,7 @@ final class RuleTemplateTests: XCTestCase {
         let viewModel = makeViewModel()
         viewModel.reload()
 
-        XCTAssertEqual(viewModel.templates.map(\.metric), [.temperature, .heartRate])
+        XCTAssertEqual(viewModel.templates.map(\.metric), [.temperatureCelsius, .heartRate])
 
         let template = try XCTUnwrap(viewModel.templates.first)
         let rule = try XCTUnwrap(viewModel.addTemplate(template))
@@ -109,7 +109,7 @@ final class RuleTemplateTests: XCTestCase {
         XCTAssertEqual(stored.count, 1)
         XCTAssertEqual(stored.first?.id, rule.id)
         XCTAssertEqual(stored.first?.trigger, .readingThreshold)
-        XCTAssertEqual(stored.first?.metric, .temperature)
+        XCTAssertEqual(stored.first?.metric, .temperatureCelsius)
         XCTAssertEqual(stored.first?.readingThreshold, 30)
         XCTAssertEqual(stored.first?.consecutive, 1)
         XCTAssertEqual(stored.first?.deviceID, device.id)
@@ -120,13 +120,13 @@ final class RuleTemplateTests: XCTestCase {
         let batteryDevice = makeSavedDevice(name: "电量面板")
         try savedDeviceStore.upsert(temperatureDevice)
         try savedDeviceStore.upsert(batteryDevice)
-        try readingsStore.insert(DeviceReading(deviceID: temperatureDevice.id, metric: .temperature, value: 24, unit: "℃"))
+        try readingsStore.insert(DeviceReading(deviceID: temperatureDevice.id, metric: .temperatureCelsius, value: 24, unit: "℃"))
         try readingsStore.insert(DeviceReading(deviceID: batteryDevice.id, metric: .battery, value: 80, unit: "%"))
 
         let viewModel = makeViewModel()
         viewModel.reload()
         viewModel.selectDevice(temperatureDevice.id)
-        XCTAssertEqual(viewModel.templates.map(\.metric), [.temperature])
+        XCTAssertEqual(viewModel.templates.map(\.metric), [.temperatureCelsius])
 
         viewModel.selectDevice(batteryDevice.id)
         XCTAssertEqual(viewModel.templates.map(\.metric), [.battery])

@@ -401,16 +401,15 @@ struct DeviceTypeCatalog: Decodable, Equatable {
 }
 
 extension CatalogMetric {
-    /// 目录里指标 key 与本地 `ReadingMetric` 的别名映射。
+    /// 目录里指标 key 与本地 `ReadingMetric` 的映射，别名统一走 `MetricCatalog`。
     /// 只用于展示名称与归类，不代表本地能解析；能否解析由特征 UUID 判定。
     var localMetric: ReadingMetric? {
-        switch key.lowercased() {
-        case "temperature", "temperature_celsius": return .temperature
-        case "humidity", "relative_humidity": return .humidity
-        case "pressure", "pressure_hpa": return .pressure
-        case "heart_rate": return .heartRate
-        case "battery": return .battery
-        case "co2": return .co2
+        let key = MetricCatalog.canonicalOrPreserved(self.key)
+        if let canonical = MetricCatalog.canonicalID(for: key) {
+            return ReadingMetric(rawValue: canonical)
+        }
+        switch key {
+        case "battery", "co2": return ReadingMetric(rawValue: key)
         default: return nil
         }
     }

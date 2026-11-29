@@ -1309,6 +1309,70 @@ private func run() -> Int32 {
             "status=\(extraPush.status) body=\(bodyText(extraPush.body))"
         )
 
+        // 契约 0.24.0：别名写入后，读接口一律返回 canonical。
+        let canonicalTemperaturePath = "\(readingsPath)?metric=temperature_celsius&limit=100"
+        let canonicalTemperatureResponse = client.request("GET", canonicalTemperaturePath, token: tokenA)
+        let canonicalTemperatureItems = list((jsonObject(canonicalTemperatureResponse.body) ?? [:])["items"])
+        report.check(
+            canonicalTemperatureResponse.status == 200
+                && canonicalTemperatureItems.count == 2
+                && canonicalTemperatureItems.allSatisfy { text($0, "metric") == "temperature_celsius" },
+            "别名 temperature 写入后按 canonical 查询返回 temperature_celsius",
+            "status=\(canonicalTemperatureResponse.status) metrics=\(canonicalTemperatureItems.map { text($0, "metric") })"
+        )
+
+        let aliasTemperatureResponse = client.request(
+            "GET",
+            "\(readingsPath)?metric=temperature&limit=100",
+            token: tokenA
+        )
+        let aliasTemperatureItems = list((jsonObject(aliasTemperatureResponse.body) ?? [:])["items"])
+        report.check(
+            aliasTemperatureResponse.status == 200
+                && aliasTemperatureItems.count == 2
+                && aliasTemperatureItems.allSatisfy { text($0, "metric") == "temperature_celsius" },
+            "按旧别名 temperature 过滤也返回 canonical",
+            "status=\(aliasTemperatureResponse.status) metrics=\(aliasTemperatureItems.map { text($0, "metric") })"
+        )
+
+        // 未知指标必须原样保留，绝不折叠成 other。
+        let unknownReading = madeReading(
+            id: "33333333-3333-4333-8333-333333333337",
+            platform: "ios",
+            externalID: iosExternalID,
+            metric: "custom_glucose",
+            value: 5.6,
+            unit: "mmol/L",
+            recordedAt: now.addingTimeInterval(-50)
+        )
+        let unknownPush = client.request(
+            "POST",
+            "sync/push",
+            token: tokenA,
+            idempotencyKey: "\(idempotencyKey)-readings-unknown",
+            json: ["clientId": clientID, "devices": [], "readings": [unknownReading]]
+        )
+        let unknownPushObject = jsonObject(unknownPush.body) ?? [:]
+        report.check(
+            unknownPush.status == 200 && (unknownPushObject["appliedReadings"] as? NSNumber)?.intValue == 1,
+            "未知指标 custom_glucose 写入成功",
+            "status=\(unknownPush.status) body=\(bodyText(unknownPush.body))"
+        )
+        let unknownResponse = client.request(
+            "GET",
+            "\(readingsPath)?metric=custom_glucose&limit=100",
+            token: tokenA
+        )
+        let unknownItems = list((jsonObject(unknownResponse.body) ?? [:])["items"])
+        report.check(
+            unknownResponse.status == 200
+                && unknownItems.count == 1
+                && text(unknownItems.first ?? [:], "metric") == "custom_glucose"
+                && number(unknownItems.first ?? [:], "value") == 5.6,
+            "未知指标查询原样返回 custom_glucose",
+            "status=\(unknownResponse.status) items=\(unknownItems.map { text($0, "metric") })"
+        )
+
         let seriesFrom = now.addingTimeInterval(-3_600)
         let seriesTo = now.addingTimeInterval(60)
         let seriesPath = "\(readingsPath)/series?metric=heart_rate&from=\(rfc3339(seriesFrom))&to=\(rfc3339(seriesTo))&bucket=1m"
@@ -1363,7 +1427,7 @@ private func run() -> Int32 {
         let metricsObject = jsonObject(metricsResponse.body) ?? [:]
         let metricItems = list(metricsObject["items"])
         report.check(metricsResponse.status == 200, "metrics 返回 200", "status=\(metricsResponse.status)")
-        report.check(metricItems.count == 2, "指标清单包含 2 个指标", "items=\(metricItems.count)")
+        report.check(metricItems.count == 3, "指标清单包含 3 个指标", "items=\(metricItems.count)")
         let metricDates = metricItems.compactMap { parsedDate($0, "lastAt") }
         report.check(
             metricDates.count == metricItems.count
@@ -1372,8 +1436,8 @@ private func run() -> Int32 {
             "lastAt=\(metricDates)"
         )
         report.check(
-            metricItems.first.map { text($0, "metric") == "temperature" } ?? false,
-            "最新的温度指标排在首位",
+            metricItems.first.map { text($0, "metric") == "temperature_celsius" } ?? false,
+            "最新的温度指标以 canonical 排在首位",
             "first=\(metricItems.first.map { text($0, "metric") } ?? "nil")"
         )
         report.check(
@@ -1383,6 +1447,15 @@ private func run() -> Int32 {
                     && text(item, "unit") == "bpm"
             },
             "心率指标 count 为 3、unit 为 bpm"
+        )
+        report.check(
+            metricItems.contains { item in
+                text(item, "metric") == "custom_glucose"
+                    && (item["count"] as? NSNumber)?.intValue == 1
+                    && text(item, "unit") == "mmol/L"
+            },
+            "未知指标在 metrics 清单中原样保留",
+            "items=\(metricItems.map { text($0, "metric") })"
         )
     }
 

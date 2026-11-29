@@ -329,7 +329,7 @@ final class DeviceCatalogTests: XCTestCase {
         let weight = try XCTUnwrap(profile.declaredMetrics?.first { $0.key == "weight_kg" })
         XCTAssertFalse(weight.isSupportedLocally)
         XCTAssertTrue(
-            profile.metricsText.contains(L10n.f("catalog.metricUnsupported", "weight_kg · kg")),
+            profile.metricsText.contains(L10n.f("catalog.metricUnsupported", "体重 · kg")),
             "目录声明但本地解析不了的指标必须如实标注"
         )
         XCTAssertEqual(profile.limitationsText, "仅支持单次测量", "限制文案来自目录，不再本地编造")

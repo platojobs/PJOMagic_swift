@@ -13,7 +13,7 @@ struct CloudLatestReading: Equatable {
     let reportedAt: Date
 
     var metricTitle: String {
-        ReadingMetricPresentation.title(rawMetric: rawMetric, fallback: metric)
+        MetricCatalog.displayName(for: rawMetric)
     }
 
     var displayUnit: String {
@@ -58,39 +58,10 @@ protocol CloudLatestReadingsProviding: AnyObject {
     )
 }
 
-/// 服务端指标名到界面标题的展示映射。
+/// 服务端单位名到界面单位的展示换算。
 ///
-/// 后端指标是设备自定义的小写 snake_case（`temperature_celsius` 等），
-/// iOS 的 `ReadingMetric` 枚举只覆盖本机 BLE 常用指标，未知指标会落到 `.other`。
-/// 这里只做展示翻译，不改变读数本身，也不把未知指标伪装成已知指标。
+/// 指标别名归一统一走 `MetricCatalog`，这里只处理单位，不维护任何指标别名表。
 enum ReadingMetricPresentation {
-    static func title(rawMetric: String, fallback: ReadingMetric) -> String {
-        switch rawMetric.lowercased() {
-        case "temperature", "temperature_celsius", "temperature_fahrenheit":
-            return L10n.t("metric.temperature")
-        case "humidity", "relative_humidity":
-            return L10n.t("metric.humidity")
-        case "battery", "battery_level", "battery_percent":
-            return L10n.t("metric.battery")
-        case "heart_rate":
-            return L10n.t("metric.heartRate")
-        case "co2", "carbon_dioxide":
-            return "CO₂"
-        case "pressure", "pressure_hpa":
-            return L10n.t("metric.pressure")
-        case "cadence_rpm":
-            return L10n.t("metric.cadence")
-        case "speed", "wheel_speed_kmh":
-            return L10n.t("metric.speed")
-        case "weight", "weight_kg":
-            return L10n.t("metric.weight")
-        case "body_fat_percent":
-            return L10n.t("metric.bodyFat")
-        default:
-            return fallback.displayName
-        }
-    }
-
     static func unit(rawUnit: String) -> String {
         switch rawUnit.lowercased() {
         case "celsius", "°c":

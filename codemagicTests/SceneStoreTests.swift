@@ -38,7 +38,7 @@ final class SceneStoreTests: XCTestCase {
         let loaded = try XCTUnwrap(store.fetch(id: inserted.id))
         XCTAssertEqual(loaded.remoteID, nil)
         XCTAssertEqual(loaded.name, "高温")
-        XCTAssertEqual(loaded.trigger, trigger)
+        XCTAssertEqual(loaded.trigger.metricKey, "temperature_celsius", "旧别名写入后落库为 canonical")
         XCTAssertEqual(loaded.actions, actions)
         XCTAssertEqual(loaded.syncState, .pending)
         XCTAssertEqual(loaded.version, 0)

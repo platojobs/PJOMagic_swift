@@ -97,7 +97,8 @@ struct DeviceRule: Identifiable, Equatable {
         self.name = name
         self.trigger = trigger
         self.threshold = threshold
-        self.metric = metric
+        // 规则指标统一 canonical；旧规则里的别名在创建 / 读取时都归一。
+        self.metric = metric.map { ReadingMetric.normalized($0.rawValue) }
         self.comparison = comparison
         self.readingThreshold = readingThreshold
         self.consecutive = min(max(consecutive, 1), 5)

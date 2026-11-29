@@ -224,7 +224,7 @@ final class RoomTests: XCTestCase {
         try deviceStore.upsert(remote)
         let cloud = FakeCloudReadings()
         cloud.states["android:\(remote.externalID)"] = .available(CloudLatestReading(
-            metric: .temperature,
+            metric: .temperatureCelsius,
             rawMetric: "temperature_celsius",
             value: 24.5,
             unit: "celsius",

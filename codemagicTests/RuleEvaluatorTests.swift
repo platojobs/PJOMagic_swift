@@ -180,7 +180,7 @@ final class RuleEvaluatorTests: XCTestCase {
     private func temperature(_ value: Double, index: Int = 0) -> DeviceReading {
         DeviceReading(
             deviceID: device.id,
-            metric: .temperature,
+            metric: .temperatureCelsius,
             value: value,
             unit: "℃",
             recordedAt: baseDate.addingTimeInterval(Double(index))
@@ -194,7 +194,7 @@ final class RuleEvaluatorTests: XCTestCase {
         let rule = DeviceRule(
             name: "高温",
             trigger: .readingThreshold,
-            metric: .temperature,
+            metric: .temperatureCelsius,
             comparison: .greaterOrEqual,
             readingThreshold: 30,
             consecutive: 3
@@ -237,7 +237,7 @@ final class RuleEvaluatorTests: XCTestCase {
             let rule = DeviceRule(
                 name: "边界",
                 trigger: .readingThreshold,
-                metric: .temperature,
+                metric: .temperatureCelsius,
                 comparison: comparison,
                 readingThreshold: 30
             )
@@ -253,7 +253,7 @@ final class RuleEvaluatorTests: XCTestCase {
         let rule = DeviceRule(
             name: "高温",
             trigger: .readingThreshold,
-            metric: .temperature,
+            metric: .temperatureCelsius,
             comparison: .greaterThan,
             readingThreshold: 30,
             consecutive: 3
@@ -284,7 +284,7 @@ final class RuleEvaluatorTests: XCTestCase {
         let rule = DeviceRule(
             name: "高温",
             trigger: .readingThreshold,
-            metric: .temperature,
+            metric: .temperatureCelsius,
             comparison: .greaterOrEqual,
             readingThreshold: 30
         )
@@ -323,7 +323,7 @@ final class RuleEvaluatorTests: XCTestCase {
         let temperatureRule = DeviceRule(
             name: "高温",
             trigger: .readingThreshold,
-            metric: .temperature,
+            metric: .temperatureCelsius,
             comparison: .greaterOrEqual,
             readingThreshold: 30,
             deviceID: device.id
@@ -331,7 +331,7 @@ final class RuleEvaluatorTests: XCTestCase {
         let disabled = DeviceRule(
             name: "停用",
             trigger: .readingThreshold,
-            metric: .temperature,
+            metric: .temperatureCelsius,
             comparison: .greaterOrEqual,
             readingThreshold: 30,
             isEnabled: false
@@ -340,7 +340,7 @@ final class RuleEvaluatorTests: XCTestCase {
 
         let humidity = DeviceReading(
             deviceID: device.id,
-            metric: .humidity,
+            metric: .relativeHumidity,
             value: 90,
             unit: "%",
             recordedAt: baseDate
@@ -355,7 +355,7 @@ final class RuleEvaluatorTests: XCTestCase {
 
     func testReadingRuleSupportsAllDocumentedMetricsWithUnitInMessage() {
         let samples: [(ReadingMetric, Double, String)] = [
-            (.humidity, 82, "%"),
+            (.relativeHumidity, 82, "%"),
             (.battery, 12, "%"),
             (.heartRate, 128, "bpm"),
             (.co2, 1500, "ppm"),
@@ -388,7 +388,7 @@ final class RuleEvaluatorTests: XCTestCase {
         let single = DeviceRule(
             name: "高温",
             trigger: .readingThreshold,
-            metric: .temperature,
+            metric: .temperatureCelsius,
             comparison: .greaterThan,
             readingThreshold: 30,
             consecutive: 1
@@ -398,7 +398,7 @@ final class RuleEvaluatorTests: XCTestCase {
         let five = DeviceRule(
             name: "低温",
             trigger: .readingThreshold,
-            metric: .temperature,
+            metric: .temperatureCelsius,
             comparison: .lessThan,
             readingThreshold: 18.5,
             consecutive: 5
@@ -413,7 +413,7 @@ final class RuleEvaluatorTests: XCTestCase {
         let rule = DeviceRule(
             name: "高温",
             trigger: .readingThreshold,
-            metric: .temperature,
+            metric: .temperatureCelsius,
             comparison: .greaterOrEqual,
             readingThreshold: 30
         )

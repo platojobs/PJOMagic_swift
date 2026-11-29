@@ -59,7 +59,7 @@ final class SessionLifecycleTests: XCTestCase {
         let deviceID = try XCTUnwrap(deviceStore.fetchAll().first?.id)
         try readingsStore.insert(DeviceReading(
             deviceID: deviceID,
-            metric: .temperature,
+            metric: .temperatureCelsius,
             value: 21,
             unit: "C",
             recordedAt: Date()

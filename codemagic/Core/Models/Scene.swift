@@ -115,25 +115,9 @@ enum SceneTrigger: Equatable {
         }
     }
 
-    /// 服务端目录使用 `temperature_celsius` 这类指标键，本机 ReadingMetric 使用 `temperature`；
-    /// 展示时做一层别名映射，避免把服务端原始键直接显示给用户。
+    /// 指标展示名：canonical 与别名都走统一目录；未知 id 原样展示，不编造中文名。
     static func displayMetricName(_ metric: String) -> String {
-        if let known = ReadingMetric(rawValue: metric) {
-            return known.displayName
-        }
-        let aliases: [String: ReadingMetric] = [
-            "temperature_celsius": .temperature,
-            "relative_humidity": .humidity,
-            "humidity_percent": .humidity,
-            "pressure_hpa": .pressure,
-            "heart_rate_bpm": .heartRate,
-            "battery_percent": .battery,
-            "co2_ppm": .co2,
-        ]
-        if let alias = aliases[metric.lowercased()] {
-            return alias.displayName
-        }
-        return metric
+        MetricCatalog.displayName(for: metric)
     }
 }
 
@@ -164,7 +148,8 @@ extension SceneTrigger: Codable {
             self = .metricThreshold(
                 device: try container.decode(SceneDeviceReference.self, forKey: .device),
                 deviceType: try container.decodeIfPresent(String.self, forKey: .deviceType) ?? "",
-                metric: metric.metric,
+                // 旧本地场景 / 旧服务端回放的别名在这里统一成 canonical。
+                metric: MetricCatalog.canonicalOrPreserved(metric.metric),
                 comparator: metric.comparator,
                 threshold: metric.threshold,
                 consecutive: metric.consecutive
@@ -199,7 +184,7 @@ extension SceneTrigger: Codable {
             try container.encode(deviceType, forKey: .deviceType)
             try container.encode(
                 SceneMetricConditionPayload(
-                    metric: metric,
+                    metric: MetricCatalog.canonicalOrPreserved(metric),
                     comparator: comparator,
                     threshold: threshold,
                     consecutive: consecutive

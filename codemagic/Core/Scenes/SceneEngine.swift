@@ -130,7 +130,7 @@ final class SceneEngine {
                 if streak >= consecutive, !metricFired.contains(scene.id) {
                     metricFired.insert(scene.id)
                     var context = context(device: device)
-                    context.metricName = ReadingMetric(rawValue: metric)?.displayName ?? metric
+                    context.metricName = MetricCatalog.displayName(for: metric)
                     context.value = reading.value
                     context.unit = reading.unit
                     if let outcome = fire(scene, context: context, at: reference) {

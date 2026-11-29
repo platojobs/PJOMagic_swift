@@ -22,7 +22,7 @@ final class RuleEditorTests: XCTestCase {
             name: "高温提醒",
             trigger: .readingThreshold,
             threshold: -70,
-            metric: .temperature,
+            metric: .temperatureCelsius,
             comparison: .lessOrEqual,
             readingThreshold: 18.5,
             consecutive: 3,
@@ -41,7 +41,7 @@ final class RuleEditorTests: XCTestCase {
         XCTAssertEqual(editor.triggerForTesting, .readingThreshold)
         XCTAssertEqual(editor.triggerIndexForTesting, 2)
         XCTAssertEqual(editor.thresholdForTesting, -70)
-        XCTAssertEqual(editor.metricForTesting, .temperature)
+        XCTAssertEqual(editor.metricForTesting, .temperatureCelsius)
         XCTAssertEqual(editor.comparisonForTesting, .lessOrEqual)
         XCTAssertEqual(editor.readingThresholdTextForTesting, "18.5")
         XCTAssertEqual(editor.consecutiveForTesting, 3)

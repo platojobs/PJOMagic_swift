@@ -13,18 +13,18 @@
 
 | 项 | 结果 |
 | --- | --- |
-| 版本 | **v0.31.21**（`MARKETING_VERSION 0.31.21`，`CURRENT_PROJECT_VERSION 62`，tag `v0.31.21`） |
-| 本版主题 | 五模块产品走查：场景编辑器改纵向表单并钉住内容宽度，条件类型 / 比较符不再被裁切；编辑保留服务端指标键与目录类型，保存不会把 `temperature_celsius` 改写成「其他」；首页快捷场景空态不再与服务端场景矛盾；`AppError` 补 `LocalizedError`，配对失败不再显示 `codemagic.AppError 错误 4` |
+| 版本 | **v0.31.22**（`MARKETING_VERSION 0.31.22`，`CURRENT_PROJECT_VERSION 63`，tag `v0.31.22`） |
+| 本版主题 | 接入后端 v0.29.0 / 契约 0.24.0 指标 id 规范：唯一 `MetricCatalog` 归一（别名命中 canonical、未知原样保留），本地写入 / 读数展示 / 聚合 / 场景匹配 / 规则指标统一 canonical；旧别名读数按别名查询并合并；e2e pin 升 v0.29.0 并补别名→canonical、未知保留断言 |
 | 五模块 | 首页 / 智能 / 产品 / 市场 / 我的；设备管理并入首页，规则与场景集中在「智能」 |
 | 核心能力 | BLE 扫描 / 连接 / 四特征读数采集、服务端类型目录、1h–30d 图表、家庭与房间、跨家庭设备迁移、解散家庭、设备基线同步、ownerUserId 归属与共享只读、真实解绑与同步、推送注册、中英双语与动态字体 |
-| 单元测试 | **549 个用例，0 失败**（Xcode 27.2 / iPhone 17 模拟器，`** TEST SUCCEEDED **`；新增场景指标键回写、目录类型可读名、条件字段不越界与 `AppError` 文案用例） |
-| e2e | **476 通过 / 0 跳过 / 0 失败**（本地与 CI 均为 `PJGoIoT` v0.28.0，fixture；本版未改契约用例） |
+| 单元测试 | **558 个用例，0 失败**（Xcode 27.2 / iPhone 17 模拟器，`** TEST SUCCEEDED **`；新增指标归一规则、未知保留、旧别名读数合并、场景 canonical 落库 / 上传与跨端同义匹配用例） |
+| e2e | **481 通过 / 0 跳过 / 0 失败**（本地与 CI 均为 `PJGoIoT` v0.29.0，fixture；新增别名→canonical、未知指标原样保留断言） |
 | 模拟器构建 | `** BUILD SUCCEEDED **` |
-| CI | [main run 46233531673](https://github.com/platojobs/codemagic/actions/runs/46233531673) / [tag run 46233538781](https://github.com/platojobs/codemagic/actions/runs/46233538781)，均 success；CI e2e 实际后端 v0.28.0 |
+| CI | 待推送后回填；CI e2e 实际后端 v0.29.0 |
 | 真机 / 签名 | **未验证**：无真机、无 Apple 开发者账号；BLE、后台任务、APNs 需真机自测 |
 | 上架 | **未上架**：材料已备，无 App Store Connect 上传与审核记录 |
 
-> **CI 后端版本**：唯一 pin 在 [`scripts/pjgoiot-version`](scripts/pjgoiot-version)（当前 `v0.28.0`）。`.github/workflows/ios.yml` 里仍写 `ref: v0.25.0`，只作 bootstrap 检出——当前推送凭证缺 `workflow` scope，无法直接改 workflow；`scripts/e2e-contract.sh` 在 CI 读取版本文件，版本不一致时 `git fetch` + `checkout` 到 pin，仍不一致直接失败。`presence` / `lastSeenAt` 已是硬断言，响应缺字段会失败而不是 `[SKIP]`。本地后端与 pin 不一致只告警、不自动切换，避免破坏开发工作区。
+> **CI 后端版本**：唯一 pin 在 [`scripts/pjgoiot-version`](scripts/pjgoiot-version)（当前 `v0.29.0`）。`.github/workflows/ios.yml` 里仍写 `ref: v0.25.0`，只作 bootstrap 检出——当前推送凭证缺 `workflow` scope，无法直接改 workflow；`scripts/e2e-contract.sh` 在 CI 读取版本文件，版本不一致时 `git fetch` + `checkout` 到 pin，仍不一致直接失败。`presence` / `lastSeenAt` 已是硬断言，响应缺字段会失败而不是 `[SKIP]`。本地后端与 pin 不一致只告警、不自动切换，避免破坏开发工作区。
 
 ## 界面截图
 
@@ -158,4 +158,4 @@ e2e 默认端口 8080，被占用回退 18080，也可 `E2E_PORT=18080`；后端
 | [docs/app-privacy.md](docs/app-privacy.md) | `PrivacyInfo.xcprivacy` 与代码位置逐项对照，含必需理由 API |
 | [codemagic/Resources/PrivacyInfo.xcprivacy](codemagic/Resources/PrivacyInfo.xcprivacy) | 实际打包进 App 的隐私清单 |
 
-当前版本 `v0.31.21`（build 62），未上传 App Store Connect、无审核记录。
+当前版本 `v0.31.22`（build 63），未上传 App Store Connect、无审核记录。

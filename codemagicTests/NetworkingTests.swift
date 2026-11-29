@@ -436,7 +436,7 @@ final class NetworkingTests: XCTestCase {
             client.fetchReadings(
                 platform: "ios",
                 externalID: "UUID-1",
-                metric: .temperature,
+                metric: .temperatureCelsius,
                 limit: 12_345,
                 completion: $0
             )

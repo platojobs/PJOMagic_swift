@@ -1,49 +1,53 @@
 import Foundation
 
-/// 读数指标白名单，与后端 `reading.metric` 枚举一致。
-/// 未知指标一律记为 `other`，不猜测、不丢弃原始数值。
-enum ReadingMetric: String, Codable, CaseIterable, Equatable {
-    case temperature
-    case humidity
-    case battery
-    case heartRate = "heart_rate"
-    case co2
-    case pressure
-    case other
+/// 读数指标。值一律为 canonical id（`temperature_celsius` 等）；
+/// 未知指标按归一后的原样 id 保存，绝不折叠成 `other`。
+struct ReadingMetric: RawRepresentable, Hashable, Codable, Equatable {
+    let rawValue: String
+
+    init(rawValue: String) {
+        self.rawValue = rawValue
+    }
+
+    static let temperatureCelsius = ReadingMetric(rawValue: "temperature_celsius")
+    static let relativeHumidity = ReadingMetric(rawValue: "relative_humidity")
+    static let pressureHpa = ReadingMetric(rawValue: "pressure_hpa")
+    static let cadenceRpm = ReadingMetric(rawValue: "cadence_rpm")
+    static let wheelSpeedKmh = ReadingMetric(rawValue: "wheel_speed_kmh")
+    static let heartRate = ReadingMetric(rawValue: "heart_rate")
+    static let weightKg = ReadingMetric(rawValue: "weight_kg")
+    static let bodyFatPercent = ReadingMetric(rawValue: "body_fat_percent")
+    static let bmi = ReadingMetric(rawValue: "bmi")
+
+    /// 本机 BLE 可解析、但不在服务端目录里的指标；按原样保存。
+    static let battery = ReadingMetric(rawValue: "battery")
+    static let co2 = ReadingMetric(rawValue: "co2")
+    static let other = ReadingMetric(rawValue: "other")
 
     /// 白名单顺序即界面指标选择的默认顺序。
-    static var whitelist: [ReadingMetric] { allCases }
+    static var whitelist: [ReadingMetric] { MetricCatalog.whitelist }
 
+    /// 唯一归一入口：命中别名返回 canonical，未知指标 trim 后原样保留（小写 snake_case）。
     static func normalized(_ raw: String) -> ReadingMetric {
-        ReadingMetric(rawValue: raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) ?? .other
+        MetricCatalog.readingMetric(for: raw)
     }
 
-    var displayName: String {
-        switch self {
-        case .temperature: return L10n.t("metric.temperature")
-        case .humidity: return L10n.t("metric.humidity")
-        case .battery: return L10n.t("metric.battery")
-        case .heartRate: return L10n.t("metric.heartRate")
-        case .co2: return "CO₂"
-        case .pressure: return L10n.t("metric.pressure")
-        case .other: return L10n.t("metric.other")
-        }
-    }
+    var displayName: String { MetricCatalog.displayName(for: rawValue) }
 
-    /// 由特征或文本推导出的默认单位；未知指标没有单位，留空而不编造。
-    var defaultUnit: String {
-        switch self {
-        case .temperature: return "℃"
-        case .humidity: return "%"
-        case .battery: return "%"
-        case .heartRate: return "bpm"
-        case .co2: return "ppm"
-        case .pressure: return "hPa"
-        case .other: return ""
-        }
-    }
+    /// 由指标 id 推导出的展示单位；未知指标没有单位，留空而不编造。
+    var defaultUnit: String { MetricCatalog.unit(for: rawValue) }
 
     var rawValueForAPI: String { rawValue }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        self = ReadingMetric.normalized(try container.decode(String.self))
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
 }
 
 /// 一条本地读数。`id` 由客户端生成，推送时作为幂等主键。
@@ -67,7 +71,8 @@ struct DeviceReading: Identifiable, Equatable {
     ) {
         self.id = id
         self.deviceID = deviceID
-        self.metric = metric
+        // 写入即 canonical；旧调用方传别名时也在这里统一，避免脏数据回流。
+        self.metric = ReadingMetric.normalized(metric.rawValue)
         self.value = value
         self.unit = unit
         self.recordedAt = recordedAt

@@ -56,7 +56,7 @@ final class AppTextTests: XCTestCase {
         let rule = DeviceRule(
             name: "温度超过 30℃ 时提醒",
             trigger: .readingThreshold,
-            metric: .temperature,
+            metric: .temperatureCelsius,
             comparison: .greaterThan,
             readingThreshold: 30,
             consecutive: 1,

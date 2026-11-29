@@ -47,8 +47,10 @@ struct RuleTemplate: Equatable {
 
 /// 模板生成规则：指标必须真实出现过，阈值取产品默认值，不凭空生成设备没有的指标。
 enum RuleTemplateCatalog {
-    /// 支持生成模板的指标，顺序与指标白名单一致。
-    static let supportedMetrics: [ReadingMetric] = [.temperature, .humidity, .battery, .heartRate, .co2]
+    /// 支持生成模板的指标，值一律为 canonical；本机私有指标按原样保存。
+    static let supportedMetrics: [ReadingMetric] = [
+        .temperatureCelsius, .relativeHumidity, .battery, .heartRate, .co2,
+    ]
 
     static func templates(for metrics: [ReadingMetric]) -> [RuleTemplate] {
         let present = Set(metrics)
@@ -67,12 +69,12 @@ enum RuleTemplateCatalog {
 
     static func preset(for metric: ReadingMetric) -> (comparison: RuleComparison, threshold: Double)? {
         switch metric {
-        case .temperature: return (.greaterThan, 30)
-        case .humidity: return (.greaterThan, 70)
+        case .temperatureCelsius: return (.greaterThan, 30)
+        case .relativeHumidity: return (.greaterThan, 70)
         case .battery: return (.lessThan, 20)
         case .heartRate: return (.greaterThan, 120)
         case .co2: return (.greaterThan, 1000)
-        case .pressure, .other: return nil
+        default: return nil
         }
     }
 }

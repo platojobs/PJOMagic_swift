@@ -33,43 +33,47 @@ final class ReadingsStore {
     // MARK: - Read
 
     /// 最近 N 条，按时间倒序（最新在前）。
+    /// 旧数据可能仍存别名（`temperature`），查询按 canonical 的别名集合一并命中。
     func fetchRecent(deviceID: UUID, metric: ReadingMetric, limit: Int = 60) throws -> [DeviceReading] {
+        let variants = MetricCatalog.variants(for: metric.rawValue)
+        let placeholders = Array(repeating: "?", count: variants.count).joined(separator: ", ")
+        var parameters: [SQLValue] = [.text(deviceID.uuidString)]
+        parameters.append(contentsOf: variants.map { .text($0) })
+        parameters.append(.integer(Int64(limit)))
         let rows = try database.query(
             """
             SELECT * FROM readings
-            WHERE device_id = ? AND metric = ?
+            WHERE device_id = ? AND LOWER(metric) IN (\(placeholders))
             ORDER BY recorded_at DESC
             LIMIT ?;
             """,
-            [
-                .text(deviceID.uuidString),
-                .text(metric.rawValue),
-                .integer(Int64(limit)),
-            ]
+            parameters
         )
         return rows.compactMap(Self.makeReading)
     }
 
-    /// 指定窗口内的读数，按时间升序（绘图用）。
+    /// 指定窗口内的读数，按时间升序（绘图用）；别名旧行同样参与。
     func fetch(deviceID: UUID, metric: ReadingMetric, from: Date, to: Date = Date()) throws -> [DeviceReading] {
+        let variants = MetricCatalog.variants(for: metric.rawValue)
+        let placeholders = Array(repeating: "?", count: variants.count).joined(separator: ", ")
+        var parameters: [SQLValue] = [.text(deviceID.uuidString)]
+        parameters.append(contentsOf: variants.map { .text($0) })
+        parameters.append(.double(from.timeIntervalSince1970))
+        parameters.append(.double(to.timeIntervalSince1970))
         let rows = try database.query(
             """
             SELECT * FROM readings
-            WHERE device_id = ? AND metric = ? AND recorded_at >= ? AND recorded_at <= ?
+            WHERE device_id = ? AND LOWER(metric) IN (\(placeholders))
+              AND recorded_at >= ? AND recorded_at <= ?
             ORDER BY recorded_at ASC;
             """,
-            [
-                .text(deviceID.uuidString),
-                .text(metric.rawValue),
-                .double(from.timeIntervalSince1970),
-                .double(to.timeIntervalSince1970),
-            ]
+            parameters
         )
         return rows.compactMap(Self.makeReading)
     }
 
     /// 本地指标清单（离线兜底）：条数、首末时间与最近一条读数的单位，按 `lastAt` 倒序。
-    /// 与 `GET .../readings/metrics` 形状一致，未知指标同样归一为 `other`。
+    /// 与 `GET .../readings/metrics` 形状一致；旧别名行按 canonical 合并计数，未知指标原样保留。
     func metricInfos(deviceID: UUID) throws -> [ReadingMetricInfo] {
         let rows = try database.query(
             """
@@ -112,14 +116,19 @@ final class ReadingsStore {
         return ReadingMetricInfo.sortedByLastAt(infos)
     }
 
-    /// 该设备真实已有指标，按白名单顺序返回；没有读数返回空数组。
+    /// 该设备真实已有指标：白名单顺序在前，其余 canonical / 未知指标按 id 升序附后。
+    /// 没有读数返回空数组。
     func availableMetrics(deviceID: UUID) throws -> [ReadingMetric] {
         let rows = try database.query(
             "SELECT DISTINCT metric FROM readings WHERE device_id = ?;",
             [.text(deviceID.uuidString)]
         )
         let present = Set(rows.compactMap { $0.text("metric") }.map(ReadingMetric.normalized))
-        return ReadingMetric.whitelist.filter { present.contains($0) }
+        let ordered = ReadingMetric.whitelist.filter { present.contains($0) }
+        let extras = present
+            .subtracting(ordered)
+            .sorted { $0.rawValue < $1.rawValue }
+        return ordered + extras
     }
 
     /// 该设备最新一条真实读数；没有记录时返回 `nil`，由界面显示「暂无读数」，不补造。

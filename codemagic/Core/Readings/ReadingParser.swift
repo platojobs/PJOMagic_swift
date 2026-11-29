@@ -132,11 +132,11 @@ enum ReadingParser {
             let bits = uint16LE(data)
             let scaled = Double(Int16(bitPattern: bits)) * 0.01
             if isPlausibleTemperature(scaled) {
-                return .success(ParsedReading(metric: .temperature, value: scaled, unit: "℃"))
+                return .success(ParsedReading(metric: .temperatureCelsius, value: scaled, unit: "℃"))
             }
             let half = Double(Float16(bitPattern: bits))
             if isPlausibleTemperature(half) {
-                return .success(ParsedReading(metric: .temperature, value: half, unit: "℃"))
+                return .success(ParsedReading(metric: .temperatureCelsius, value: half, unit: "℃"))
             }
             return .failure("温度数值越界（0.01℃=\(scaled)，half=\(half)）")
         case 4:
@@ -145,7 +145,7 @@ enum ReadingParser {
             guard value.isFinite, isPlausibleTemperature(value) else {
                 return .failure("温度 float32 数值非法（\(value)）")
             }
-            return .success(ParsedReading(metric: .temperature, value: value, unit: "℃"))
+            return .success(ParsedReading(metric: .temperatureCelsius, value: value, unit: "℃"))
         default:
             return .failure("温度数据长度不支持（\(data.count) 字节）")
         }
@@ -154,8 +154,9 @@ enum ReadingParser {
     // MARK: - Nordic UART TX
 
     /// 支持两种文本行：
-    /// - `metric=value`，如 `temperature=23.5`、`co2=800`；未知指标记 `other`。
-    /// - 纯数字行，如 `36.6`；指标记 `other`、单位留空（无法推断就不编造）。
+    /// - `metric=value`，如 `temperature=23.5`、`co2=800`；别名按 `MetricCatalog` 归一为 canonical，
+    ///   未知指标按归一后的原样 id 保存（绝不折叠成 `other`）。
+    /// - 纯数字行，如 `36.6`；没有指标名，记为 `other`、单位留空（无法推断就不编造）。
     ///
     /// 一个通知可包含多行；单行失败只丢弃该行并记录原因，其余行照常入库。
     /// 载荷超过 256 字节或单行超过 64 字符视为超长，整帧拒绝。

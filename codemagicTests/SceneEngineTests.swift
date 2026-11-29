@@ -141,9 +141,9 @@ final class SceneEngineTests: XCTestCase {
         let engine = makeEngine()
 
         let readings = [
-            DeviceReading(deviceID: device.id, metric: .temperature, value: 31, unit: "℃", recordedAt: Date(timeIntervalSince1970: 100)),
-            DeviceReading(deviceID: device.id, metric: .temperature, value: 32, unit: "℃", recordedAt: Date(timeIntervalSince1970: 200)),
-            DeviceReading(deviceID: device.id, metric: .temperature, value: 33, unit: "℃", recordedAt: Date(timeIntervalSince1970: 300)),
+            DeviceReading(deviceID: device.id, metric: .temperatureCelsius, value: 31, unit: "℃", recordedAt: Date(timeIntervalSince1970: 100)),
+            DeviceReading(deviceID: device.id, metric: .temperatureCelsius, value: 32, unit: "℃", recordedAt: Date(timeIntervalSince1970: 200)),
+            DeviceReading(deviceID: device.id, metric: .temperatureCelsius, value: 33, unit: "℃", recordedAt: Date(timeIntervalSince1970: 300)),
         ]
         let outcomes = engine.evaluateReadings(readings, device: device, at: Date(timeIntervalSince1970: 300))
         XCTAssertEqual(outcomes.count, 1)
@@ -155,7 +155,7 @@ final class SceneEngineTests: XCTestCase {
         // 已触发后继续超阈值不再重复。
         XCTAssertTrue(
             engine.evaluateReadings(
-                [DeviceReading(deviceID: device.id, metric: .temperature, value: 34, unit: "℃", recordedAt: Date(timeIntervalSince1970: 400))],
+                [DeviceReading(deviceID: device.id, metric: .temperatureCelsius, value: 34, unit: "℃", recordedAt: Date(timeIntervalSince1970: 400))],
                 device: device,
                 at: Date(timeIntervalSince1970: 400)
             ).isEmpty
@@ -164,7 +164,7 @@ final class SceneEngineTests: XCTestCase {
         // 一条不满足即清零，需要重新连续 3 条。
         XCTAssertTrue(
             engine.evaluateReadings(
-                [DeviceReading(deviceID: device.id, metric: .temperature, value: 20, unit: "℃", recordedAt: Date(timeIntervalSince1970: 500))],
+                [DeviceReading(deviceID: device.id, metric: .temperatureCelsius, value: 20, unit: "℃", recordedAt: Date(timeIntervalSince1970: 500))],
                 device: device,
                 at: Date(timeIntervalSince1970: 500)
             ).isEmpty
@@ -172,8 +172,8 @@ final class SceneEngineTests: XCTestCase {
         XCTAssertTrue(
             engine.evaluateReadings(
                 [
-                    DeviceReading(deviceID: device.id, metric: .temperature, value: 31, unit: "℃", recordedAt: Date(timeIntervalSince1970: 600)),
-                    DeviceReading(deviceID: device.id, metric: .temperature, value: 32, unit: "℃", recordedAt: Date(timeIntervalSince1970: 700)),
+                    DeviceReading(deviceID: device.id, metric: .temperatureCelsius, value: 31, unit: "℃", recordedAt: Date(timeIntervalSince1970: 600)),
+                    DeviceReading(deviceID: device.id, metric: .temperatureCelsius, value: 32, unit: "℃", recordedAt: Date(timeIntervalSince1970: 700)),
                 ],
                 device: device,
                 at: Date(timeIntervalSince1970: 700)
@@ -181,7 +181,7 @@ final class SceneEngineTests: XCTestCase {
         )
         XCTAssertEqual(
             engine.evaluateReadings(
-                [DeviceReading(deviceID: device.id, metric: .temperature, value: 33, unit: "℃", recordedAt: Date(timeIntervalSince1970: 800))],
+                [DeviceReading(deviceID: device.id, metric: .temperatureCelsius, value: 33, unit: "℃", recordedAt: Date(timeIntervalSince1970: 800))],
                 device: device,
                 at: Date(timeIntervalSince1970: 800)
             ).count,
@@ -308,10 +308,10 @@ final class SceneTemplateTests: XCTestCase {
 
     /// 服务端目录用 `temperature_celsius` 这类键，展示时应映射到本地指标名。
     func testMetricDisplayNameMapsCatalogKeys() {
-        XCTAssertEqual(SceneTrigger.displayMetricName("temperature_celsius"), ReadingMetric.temperature.displayName)
-        XCTAssertEqual(SceneTrigger.displayMetricName("relative_humidity"), ReadingMetric.humidity.displayName)
+        XCTAssertEqual(SceneTrigger.displayMetricName("temperature_celsius"), ReadingMetric.temperatureCelsius.displayName)
+        XCTAssertEqual(SceneTrigger.displayMetricName("relative_humidity"), ReadingMetric.relativeHumidity.displayName)
         XCTAssertEqual(SceneTrigger.displayMetricName("heart_rate_bpm"), ReadingMetric.heartRate.displayName)
-        XCTAssertEqual(SceneTrigger.displayMetricName("temperature"), ReadingMetric.temperature.displayName)
+        XCTAssertEqual(SceneTrigger.displayMetricName("temperature"), ReadingMetric.temperatureCelsius.displayName)
         XCTAssertEqual(SceneTrigger.displayMetricName("custom_metric"), "custom_metric")
     }
 }

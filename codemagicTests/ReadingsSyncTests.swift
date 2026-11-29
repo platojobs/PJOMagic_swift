@@ -55,7 +55,7 @@ final class ReadingsSyncTests: XCTestCase {
     private func seedReadings(
         device: SavedDevice,
         count: Int,
-        metric: ReadingMetric = .temperature,
+        metric: ReadingMetric = .temperatureCelsius,
         since offset: TimeInterval = -3600
     ) throws -> [DeviceReading] {
         var saved: [DeviceReading] = []
@@ -89,7 +89,7 @@ final class ReadingsSyncTests: XCTestCase {
         XCTAssertEqual(request.readings.count, 3)
         XCTAssertEqual(request.readings.first?.platform, device.platform)
         XCTAssertEqual(request.readings.first?.externalID, device.externalID)
-        XCTAssertEqual(request.readings.first?.metric, "temperature")
+        XCTAssertEqual(request.readings.first?.metric, "temperature_celsius")
         XCTAssertEqual(summary.pushedReadings, 3)
         XCTAssertEqual(try readingsStore.pendingCount(), 0, "成功后读数标记已同步")
         XCTAssertEqual(Set(request.readings.map(\.id)), Set(readings.map { $0.id.uuidString }))
@@ -190,14 +190,14 @@ final class ReadingsSyncTests: XCTestCase {
         let device = makeSavedDevice(name: "键测试")
         let base = DeviceReading(
             deviceID: device.id,
-            metric: .temperature,
+            metric: .temperatureCelsius,
             value: 21,
             unit: "℃",
             recordedAt: Date(timeIntervalSince1970: 100)
         )
         let other = DeviceReading(
             deviceID: device.id,
-            metric: .temperature,
+            metric: .temperatureCelsius,
             value: 22,
             unit: "℃",
             recordedAt: Date(timeIntervalSince1970: 200)
@@ -243,11 +243,11 @@ final class ReadingsSyncTests: XCTestCase {
         try savedDeviceStore.upsert(device)
         let current = Date()
         let temperature = DeviceReading(
-            deviceID: device.id, metric: .temperature, value: 22, unit: "℃",
+            deviceID: device.id, metric: .temperatureCelsius, value: 22, unit: "℃",
             recordedAt: current.addingTimeInterval(-120)
         )
         let humidity = DeviceReading(
-            deviceID: device.id, metric: .humidity, value: 55, unit: "%",
+            deviceID: device.id, metric: .relativeHumidity, value: 55, unit: "%",
             recordedAt: current.addingTimeInterval(-60)
         )
         try readingsStore.insert(temperature)
@@ -267,16 +267,16 @@ final class ReadingsSyncTests: XCTestCase {
 
         XCTAssertEqual(
             viewModel.readings.metrics,
-            [.humidity, .temperature],
+            [.relativeHumidity, .temperatureCelsius],
             "离线兜底时指标清单按 lastAt 倒序"
         )
-        XCTAssertEqual(viewModel.readings.selectedMetric, .humidity)
+        XCTAssertEqual(viewModel.readings.selectedMetric, .relativeHumidity)
         XCTAssertEqual(viewModel.readings.points.map(\.value), [55])
         XCTAssertEqual(viewModel.readings.summary?.count, 1)
         XCTAssertTrue(viewModel.readings.isOfflineLocalData, "云端不可用标注离线")
 
-        viewModel.selectReadingsMetric(.temperature)
-        XCTAssertEqual(viewModel.readings.selectedMetric, .temperature)
+        viewModel.selectReadingsMetric(.temperatureCelsius)
+        XCTAssertEqual(viewModel.readings.selectedMetric, .temperatureCelsius)
         XCTAssertEqual(viewModel.readings.points.map(\.value), [22])
         XCTAssertEqual(viewModel.readings.unit, "℃")
     }

@@ -510,15 +510,8 @@ final class HomeDashboardViewModel {
     }
 
     private func latestReading(deviceID: UUID) -> DeviceReading? {
-        var newest: DeviceReading?
-        for metric in ReadingMetric.whitelist {
-            guard let reading = try? readingsStore.fetchRecent(deviceID: deviceID, metric: metric, limit: 1).first
-            else { continue }
-            if newest == nil || reading.recordedAt > newest!.recordedAt {
-                newest = reading
-            }
-        }
-        return newest
+        // 直接取该设备最新一条，未知指标也会展示，不因白名单漏掉。
+        (try? readingsStore.latestReading(deviceID: deviceID)) ?? nil
     }
 
     private func sorted(_ input: [SavedDevice]) -> [SavedDevice] {

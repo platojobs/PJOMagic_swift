@@ -203,9 +203,8 @@ final class ReadingsExportService {
         completion: @escaping (Result<URL, ReadingsExportError>) -> Void
     ) {
         let rows = items.map { item -> ReadingsCSV.Row in
-            let normalized = ReadingMetric.normalized(item.metric)
-            // 未知指标保留服务端原始名称，避免导出后丢失指标语义。
-            let metric = normalized == .other ? item.metric : normalized.rawValue
+            // 服务端已返回 canonical；未知指标也按归一后的原样 id 保留。
+            let metric = ReadingMetric.normalized(item.metric).rawValue
             return ReadingsCSV.Row(
                 recordedAt: item.recordedAt,
                 metric: metric,

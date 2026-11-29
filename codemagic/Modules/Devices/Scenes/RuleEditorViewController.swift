@@ -10,12 +10,12 @@ final class RuleEditorViewController: UIViewController {
 
     private var selectedDeviceID: UUID?
     private var selectedTrigger: RuleTrigger = .disconnect
-    private var selectedMetric: ReadingMetric = .temperature
+    private var selectedMetric: ReadingMetric = .temperatureCelsius
     private var selectedComparison: RuleComparison = .greaterOrEqual
     private var consecutive = 1
 
     private static let editableMetrics: [ReadingMetric] = [
-        .temperature, .humidity, .battery, .heartRate, .co2,
+        .temperatureCelsius, .relativeHumidity, .battery, .heartRate, .co2,
     ]
 
     // MARK: - Subviews
@@ -89,7 +89,7 @@ final class RuleEditorViewController: UIViewController {
         thresholdSlider.value = Float(rule.threshold)
         updateThresholdLabel()
 
-        selectedMetric = rule.metric ?? .temperature
+        selectedMetric = rule.metric ?? .temperatureCelsius
         updateMetricButtonTitle()
         updateReadingUnit()
         selectedComparison = rule.comparison

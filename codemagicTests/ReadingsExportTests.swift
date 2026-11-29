@@ -69,7 +69,7 @@ final class ReadingsExportServiceTests: XCTestCase {
     func testSevenDaysReadsLocalAndDoesNotCallServer() throws {
         let now = Date()
         try readingsStore.insert(DeviceReading(
-            deviceID: device.id, metric: .temperature, value: 21, unit: "℃",
+            deviceID: device.id, metric: .temperatureCelsius, value: 21, unit: "℃",
             recordedAt: now.addingTimeInterval(-3_600)
         ))
         let service = ReadingPageFake()
@@ -81,7 +81,7 @@ final class ReadingsExportServiceTests: XCTestCase {
 
         let expectation = expectation(description: "export")
         var progressValues: [Int] = []
-        exporter.export(device: device, metric: .temperature, range: .day7, progress: { progressValues.append($0) }) { result in
+        exporter.export(device: device, metric: .temperatureCelsius, range: .day7, progress: { progressValues.append($0) }) { result in
             defer { expectation.fulfill() }
             guard case .success(let url) = result else {
                 return XCTFail("导出失败：\(result)")
@@ -123,7 +123,7 @@ final class ReadingsExportServiceTests: XCTestCase {
         )
 
         let expectation = expectation(description: "export")
-        exporter.export(device: device, metric: .temperature, range: .day30, progress: { _ in }) { result in
+        exporter.export(device: device, metric: .temperatureCelsius, range: .day30, progress: { _ in }) { result in
             defer { expectation.fulfill() }
             guard case .success(let url) = result else {
                 return XCTFail("导出失败：\(result)")
@@ -157,7 +157,7 @@ final class ReadingsExportServiceTests: XCTestCase {
         )
 
         let expectation = expectation(description: "export")
-        exporter.export(device: device, metric: .temperature, range: .day30, progress: { _ in }) { result in
+        exporter.export(device: device, metric: .temperatureCelsius, range: .day30, progress: { _ in }) { result in
             defer { expectation.fulfill() }
             guard case .failure(let error) = result else {
                 return XCTFail("应返回超限错误")
@@ -175,7 +175,7 @@ final class ReadingsExportServiceTests: XCTestCase {
             directoryURL: exportDirectory
         )
         let expectation = expectation(description: "export")
-        exporter.export(device: device, metric: .temperature, range: .hour24, progress: { _ in }) { result in
+        exporter.export(device: device, metric: .temperatureCelsius, range: .hour24, progress: { _ in }) { result in
             defer { expectation.fulfill() }
             guard case .failure(let error) = result else {
                 return XCTFail("空数据应失败")
@@ -196,13 +196,13 @@ final class ReadingsExportServiceTests: XCTestCase {
         let shortID = String(device.externalID.filter { $0.isLetter || $0.isNumber }.suffix(8))
         let name = ReadingsExportService.filename(
             device: device,
-            metric: .temperature,
+            metric: .temperatureCelsius,
             interval: DateInterval(start: from, end: to),
             suffix: "abcd1234"
         )
         XCTAssertEqual(
             name,
-            "readings-温湿度计-\(shortID)-temperature-20261105T010000Z-20261105T020000Z-abcd1234.csv"
+            "readings-温湿度计-\(shortID)-temperature_celsius-20261105T010000Z-20261105T020000Z-abcd1234.csv"
         )
         XCTAssertTrue(name.hasSuffix(".csv"))
     }
@@ -212,21 +212,21 @@ final class ReadingsExportServiceTests: XCTestCase {
         special.externalID = "AA:BB:CC:DD:EE:FF"
         let name = ReadingsExportService.filename(
             device: special,
-            metric: .humidity,
+            metric: .relativeHumidity,
             interval: DateInterval(start: Date(timeIntervalSince1970: 0), end: Date(timeIntervalSince1970: 60)),
             suffix: "deadbeef"
         )
         XCTAssertTrue(name.hasPrefix("readings-厨房_阳台_探头-CCDDEEFF-"), name)
         XCTAssertFalse(name.contains("/"), "文件名不能带路径分隔符")
         XCTAssertFalse(name.contains(" "), "空格替换为下划线")
-        XCTAssertTrue(name.contains("-humidity-"))
+        XCTAssertTrue(name.contains("-relative_humidity-"))
         XCTAssertTrue(name.contains("19700101T000000Z-19700101T000100Z"))
     }
 
     func testExportedFileIsCreatedInsideDirectoryWithBOM() throws {
         let now = Date()
         try readingsStore.insert(DeviceReading(
-            deviceID: device.id, metric: .temperature, value: 21, unit: "℃",
+            deviceID: device.id, metric: .temperatureCelsius, value: 21, unit: "℃",
             recordedAt: now.addingTimeInterval(-3_600)
         ))
         let exporter = ReadingsExportService(
@@ -235,7 +235,7 @@ final class ReadingsExportServiceTests: XCTestCase {
             directoryURL: exportDirectory
         )
         let expectation = expectation(description: "export")
-        exporter.export(device: device, metric: .temperature, range: .day7, progress: { _ in }) { result in
+        exporter.export(device: device, metric: .temperatureCelsius, range: .day7, progress: { _ in }) { result in
             defer { expectation.fulfill() }
             guard case .success(let url) = result else {
                 return XCTFail("导出失败：\(result)")

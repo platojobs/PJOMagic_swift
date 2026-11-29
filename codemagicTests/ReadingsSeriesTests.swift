@@ -96,9 +96,9 @@ final class ReadingsSeriesTests: XCTestCase {
         let now = Date(timeIntervalSince1970: 1_000_000)
         let deviceID = UUID()
         let readings = [
-            DeviceReading(deviceID: deviceID, metric: .temperature, value: 20, unit: "℃", recordedAt: now.addingTimeInterval(-10_800)),
-            DeviceReading(deviceID: deviceID, metric: .temperature, value: 24, unit: "℃", recordedAt: now.addingTimeInterval(-10_700)),
-            DeviceReading(deviceID: deviceID, metric: .temperature, value: 22, unit: "℃", recordedAt: now.addingTimeInterval(-60)),
+            DeviceReading(deviceID: deviceID, metric: .temperatureCelsius, value: 20, unit: "℃", recordedAt: now.addingTimeInterval(-10_800)),
+            DeviceReading(deviceID: deviceID, metric: .temperatureCelsius, value: 24, unit: "℃", recordedAt: now.addingTimeInterval(-10_700)),
+            DeviceReading(deviceID: deviceID, metric: .temperatureCelsius, value: 22, unit: "℃", recordedAt: now.addingTimeInterval(-60)),
         ]
 
         let hourly = ReadingsSeries.local(readings: readings, range: .hour24, now: now)
@@ -327,7 +327,7 @@ final class DeviceDetailReadingsServiceTests: XCTestCase {
         viewModel.start()
         viewModel.setVisible(true)
 
-        XCTAssertEqual(viewModel.readings.metrics, [.heartRate, .temperature])
+        XCTAssertEqual(viewModel.readings.metrics, [.heartRate, .temperatureCelsius])
         XCTAssertEqual(viewModel.readings.selectedMetric, .heartRate)
         XCTAssertEqual(viewModel.readings.unit, "bpm", "单位取服务端最新单位")
         XCTAssertEqual(viewModel.metricTitle(for: .heartRate), "心率 · 42 条")
@@ -343,7 +343,7 @@ final class DeviceDetailReadingsServiceTests: XCTestCase {
         try readingsStore.insert(
             DeviceReading(
                 deviceID: device.id,
-                metric: .temperature,
+                metric: .temperatureCelsius,
                 value: 22,
                 unit: "℃",
                 recordedAt: now.addingTimeInterval(-30 * 60)
@@ -398,7 +398,7 @@ final class DeviceDetailReadingsServiceTests: XCTestCase {
     func testNotVisibleSendsNoRemoteRequestsUntilVisible() throws {
         let now = Date()
         try readingsStore.insert(
-            DeviceReading(deviceID: device.id, metric: .temperature, value: 22, unit: "℃", recordedAt: now)
+            DeviceReading(deviceID: device.id, metric: .temperatureCelsius, value: 22, unit: "℃", recordedAt: now)
         )
         service.metricsResult = .success(ReadingMetrics(items: [
             ReadingMetricInfo(metric: "temperature", unit: "℃", count: 1, lastAt: now)
@@ -431,7 +431,7 @@ final class DeviceDetailReadingsServiceTests: XCTestCase {
     func testEmptyServerMetricsFallsBackToPendingLocalData() throws {
         let now = Date()
         try readingsStore.insert(
-            DeviceReading(deviceID: device.id, metric: .temperature, value: 21, unit: "℃",
+            DeviceReading(deviceID: device.id, metric: .temperatureCelsius, value: 21, unit: "℃",
                           recordedAt: now.addingTimeInterval(-60))
         )
         XCTAssertGreaterThan(try readingsStore.pendingCount(deviceID: device.id), 0)
@@ -450,8 +450,8 @@ final class DeviceDetailReadingsServiceTests: XCTestCase {
         viewModel.start()
         viewModel.setVisible(true)
 
-        XCTAssertEqual(viewModel.readings.metrics, [.temperature], "沿用本地聚合出的指标")
-        XCTAssertEqual(viewModel.readings.selectedMetric, .temperature)
+        XCTAssertEqual(viewModel.readings.metrics, [.temperatureCelsius], "沿用本地聚合出的指标")
+        XCTAssertEqual(viewModel.readings.selectedMetric, .temperatureCelsius)
         XCTAssertTrue(viewModel.readings.hasData, "本地 UTC 网格仍有数据，不能空图")
         XCTAssertTrue(viewModel.readings.isPendingLocalData)
         XCTAssertEqual(viewModel.readings.sourceText, "待同步：本地数据")
