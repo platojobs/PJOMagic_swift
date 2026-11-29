@@ -20,7 +20,7 @@
 | 单元测试 | **558 个用例，0 失败**（Xcode 27.2 / iPhone 17 模拟器，`** TEST SUCCEEDED **`；新增指标归一规则、未知保留、旧别名读数合并、场景 canonical 落库 / 上传与跨端同义匹配用例） |
 | e2e | **481 通过 / 0 跳过 / 0 失败**（本地与 CI 均为 `PJGoIoT` v0.29.0，fixture；新增别名→canonical、未知指标原样保留断言） |
 | 模拟器构建 | `** BUILD SUCCEEDED **` |
-| CI | 待推送后回填；CI e2e 实际后端 v0.29.0 |
+| CI | [main run 46236945053](https://github.com/platojobs/codemagic/actions/runs/46236945053) / [tag run 46236951081](https://github.com/platojobs/codemagic/actions/runs/46236951081)，均 success；CI e2e 实际后端 v0.29.0 |
 | 真机 / 签名 | **未验证**：无真机、无 Apple 开发者账号；BLE、后台任务、APNs 需真机自测 |
 | 上架 | **未上架**：材料已备，无 App Store Connect 上传与审核记录 |
 
