@@ -158,3 +158,9 @@ enum AppError: Error, Equatable {
         }
     }
 }
+
+/// 让 `error.localizedDescription` 返回可直接展示的文案，
+/// 避免界面出现 `codemagic.AppError 错误 4` 这类 Swift 枚举描述。
+extension AppError: LocalizedError {
+    var errorDescription: String? { message }
+}

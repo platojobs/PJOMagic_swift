@@ -34,7 +34,7 @@
 "account.export.urlFailed" = "Unable to build the export URL";
 "account.export.writeFailed" = "Failed to write the export file: %@";
 "account.pairing.encodeFailed" = "Failed to encode the pairing request";
-"account.pairing.keychainFailed" = "Pairing succeeded, but writing the token to Keychain failed: %@";
+"account.pairing.keychainFailed" = "Pairing succeeded, but this device could not save the session: %@. Generate a new transfer code on the old device and try again.";
 "account.pairing.missingCode" = "Pairing response is missing a valid code / expiresAt";
 "account.pairing.missingToken" = "Pairing response is missing userId / token";
 "account.rateLimited" = "Too many attempts. Try again later.";
@@ -294,8 +294,8 @@
 "home.loadLocalFailed" = "Failed to load local data";
 "home.noScanMessage" = "Tap Start scanning. Nearby devices appear here and the most recent result is kept.";
 "home.noScanTitle" = "No scan history yet";
-"home.noScenarios" = "No scenarios yet";
-"home.noScenariosMessage" = "Combine common actions into a scenario, for example connect a device and sync immediately.";
+"home.noScenarios" = "No local quick scenes yet";
+"home.noScenariosMessage" = "Quick scenes are local-only actions. Server scenes live under Smart → Scenes.";
 "home.notScanned" = "Not scanned yet. Tap the top-right to start.";
 "home.quickScenarios" = "Quick scenarios";
 "home.recentScan" = "Showing devices from the last scan";
@@ -1160,6 +1160,13 @@
 "scene.editor.offlineSeconds" = "Offline duration (seconds, 60–86400)";
 "scene.editor.rssiThreshold" = "Signal threshold (-100–0 dBm)";
 "scene.editor.deviceType" = "Device type (catalog)";
+"scene.editor.deviceTypePlaceholder" = "Filled from the selected device";
+"scene.editor.deviceTypeUnset" = "Not set";
+"scene.deviceType.environmentalSensor" = "Environmental sensor";
+"scene.deviceType.cycling" = "Cycling speed / cadence sensor";
+"scene.deviceType.heartRate" = "Heart-rate monitor";
+"scene.deviceType.smartScale" = "Smart scale";
+"scene.deviceType.thermometer" = "Thermometer";
 "scene.editor.metricName" = "Metric";
 "scene.editor.comparator" = "Comparison";
 "scene.editor.threshold" = "Threshold";
@@ -1168,6 +1175,8 @@
 "scene.editor.timezone" = "Time zone (IANA)";
 "scene.editor.weekdays" = "Repeat days";
 "scene.editor.allDays" = "Every day";
+"scene.editor.everyDay" = "No weekdays selected; runs every day";
+"scene.editor.selectedDaysOnly" = "Runs only on selected weekdays";
 "scene.editor.cooldown" = "Cooldown (seconds)";
 "scene.editor.actions" = "Actions (1–4, unique kinds)";
 "scene.editor.notify" = "Send notification";

@@ -9,7 +9,10 @@ final class SceneEditorViewController: UIViewController {
 
     private var selectedTriggerKind = 0
     private var selectedDevice: SavedDevice?
-    private var selectedMetric: ReadingMetric = .temperature
+    /// 服务端指标 id 原样保留（如 `temperature_celsius`），避免编辑后把它改写成客户端枚举。
+    private var selectedMetricKey: String = ReadingMetric.temperature.rawValue
+    /// 目录设备类型原样保留，界面只显示可读名。
+    private var selectedDeviceType: String = ""
     private var selectedComparator: SceneComparator = .gte
     private var selectedWeekdays: Set<Int> = []
 
@@ -34,6 +37,7 @@ final class SceneEditorViewController: UIViewController {
     private let timePicker = UIDatePicker()
     private let timezoneField = UITextField()
     private let weekdayStack = UIStackView()
+    private let weekdayHint = UILabel()
     private let cooldownField = UITextField()
 
     private let notifySwitch = UISwitch()
@@ -87,6 +91,11 @@ final class SceneEditorViewController: UIViewController {
     // MARK: - Layout
 
     private func buildLayout() {
+        // 每个条件分区都是纵向表单；默认 horizontal 会把「设备类型 / 指标 / 比较符」挤成一行并裁掉。
+        for section in [deviceSection, offlineSection, rssiSection, metricSection, scheduleSection] {
+            section.axis = .vertical
+            section.spacing = Layout.space8
+        }
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         scrollView.alwaysBounceVertical = true
         view.addSubview(scrollView)
@@ -102,6 +111,11 @@ final class SceneEditorViewController: UIViewController {
             stack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor, constant: Layout.space24),
             stack.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor, constant: Layout.pageMargin),
             stack.trailingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.trailingAnchor, constant: -Layout.pageMargin),
+            // 纵向滚动的内容宽度必须钉在可见宽度上，否则分段控件等固有宽度会把整列撑出屏幕。
+            stack.widthAnchor.constraint(
+                equalTo: scrollView.frameLayoutGuide.widthAnchor,
+                constant: -2 * Layout.pageMargin
+            ),
             stack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -Layout.space24),
         ])
 
@@ -133,7 +147,9 @@ final class SceneEditorViewController: UIViewController {
         stack.addArrangedSubview(rssiSection)
 
         deviceTypeField.applyFormFieldStyle()
-        deviceTypeField.placeholder = "thermometer"
+        deviceTypeField.placeholder = L10n.t("scene.editor.deviceTypePlaceholder")
+        // 目录类型由所选设备带入，不接受手动输入，避免用户敲进无效枚举。
+        deviceTypeField.isUserInteractionEnabled = false
         metricButton.applyMenuStyle()
         metricButton.addTarget(self, action: #selector(metricTapped), for: .touchUpInside)
         comparatorControl.selectedSegmentIndex = 0
@@ -171,7 +187,10 @@ final class SceneEditorViewController: UIViewController {
         scheduleSection.addArrangedSubview(labelled(L10n.t("scene.editor.time"), timePicker))
         scheduleSection.addArrangedSubview(labelled(L10n.t("scene.editor.timezone"), timezoneField))
         scheduleSection.addArrangedSubview(labelled(L10n.t("scene.editor.weekdays"), weekdayStack))
-        scheduleSection.addArrangedSubview(caption(L10n.t("scene.editor.allDays")))
+        weekdayHint.applyFont(AppText.footnote.font())
+        weekdayHint.textColor = Palette.textTertiary
+        weekdayHint.numberOfLines = 0
+        scheduleSection.addArrangedSubview(weekdayHint)
         stack.addArrangedSubview(scheduleSection)
 
         cooldownField.keyboardType = .numberPad
@@ -236,8 +255,9 @@ final class SceneEditorViewController: UIViewController {
         case .metricThreshold(let reference, let deviceType, let metric, let comparator, let threshold, let consecutive):
             selectedTriggerKind = 2
             selectedDevice = device(for: reference)
-            deviceTypeField.text = deviceType
-            selectedMetric = ReadingMetric(rawValue: metric) ?? .other
+            selectedDeviceType = deviceType
+            deviceTypeField.text = SceneDeviceTypeName.displayName(deviceType)
+            selectedMetricKey = metric.isEmpty ? ReadingMetric.temperature.rawValue : metric
             updateMetricButton()
             comparatorControl.selectedSegmentIndex = SceneComparator.allCases.firstIndex(of: comparator) ?? 3
             thresholdField.text = SceneNumber.text(threshold)
@@ -253,6 +273,10 @@ final class SceneEditorViewController: UIViewController {
             timePicker.date = Calendar.current.date(from: components) ?? Date()
         }
         triggerControl.selectedSegmentIndex = selectedTriggerKind
+        if selectedDeviceType.isEmpty, let deviceType = selectedDevice?.deviceType {
+            selectedDeviceType = deviceType
+            deviceTypeField.text = SceneDeviceTypeName.displayName(deviceType)
+        }
         updateDeviceButton()
         updateWeekdayButtons()
         for action in scene.actions {
@@ -289,6 +313,11 @@ final class SceneEditorViewController: UIViewController {
             sheet.addAction(UIAlertAction(title: saved.displayName, style: .default) { [weak self] _ in
                 self?.selectedDevice = saved
                 self?.updateDeviceButton()
+                // 目录类型以所选设备为准，避免用户手填服务端枚举。
+                if let deviceType = saved.deviceType, !deviceType.isEmpty {
+                    self?.selectedDeviceType = deviceType
+                    self?.deviceTypeField.text = SceneDeviceTypeName.displayName(deviceType)
+                }
             })
         }
         if devices.isEmpty {
@@ -304,8 +333,9 @@ final class SceneEditorViewController: UIViewController {
     @objc private func metricTapped() {
         let sheet = UIAlertController(title: L10n.t("scene.editor.metricName"), message: nil, preferredStyle: .actionSheet)
         for metric in ReadingMetric.whitelist {
-            sheet.addAction(UIAlertAction(title: metric.displayName, style: .default) { [weak self] _ in
-                self?.selectedMetric = metric
+            let title = metric == ReadingMetric.normalized(selectedMetricKey) ? "✓ \(metric.displayName)" : metric.displayName
+            sheet.addAction(UIAlertAction(title: title, style: .default) { [weak self] _ in
+                self?.selectedMetricKey = metric.rawValue
                 self?.updateMetricButton()
             })
         }
@@ -358,16 +388,16 @@ final class SceneEditorViewController: UIViewController {
             trigger = .rssiBelow(device: reference(device), rssiThreshold: threshold)
         case 2:
             guard let device = selectedDevice else { return alert(L10n.t("scene.editor.deviceRequired")) }
-            guard !selectedMetric.displayName.isEmpty,
+            guard !selectedMetricKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                   let threshold = Double(thresholdField.text ?? ""),
                   let consecutive = Int(consecutiveField.text ?? ""), (1...30).contains(consecutive),
-                  !(deviceTypeField.text ?? "").isEmpty else {
+                  !selectedDeviceType.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 return alert(L10n.t("scene.editor.validation"))
             }
             trigger = .metricThreshold(
                 device: reference(device),
-                deviceType: deviceTypeField.text ?? "",
-                metric: selectedMetric.rawValue,
+                deviceType: selectedDeviceType,
+                metric: selectedMetricKey,
                 comparator: SceneComparator.allCases[comparatorControl.selectedSegmentIndex],
                 threshold: threshold,
                 consecutive: consecutive
@@ -451,8 +481,21 @@ final class SceneEditorViewController: UIViewController {
     }
 
     private func updateMetricButton() {
-        metricButton.setTitle(selectedMetric.displayName, for: .normal)
-        metricButton.accessibilityLabel = selectedMetric.displayName
+        let title = Self.metricTitle(for: selectedMetricKey)
+        metricButton.setTitle(title, for: .normal)
+        metricButton.accessibilityLabel = title
+    }
+
+    /// 服务端指标 id → 可读名称：已知指标走统一映射，未知 id 原样展示，
+    /// 绝不把未知指标折叠成「其他」后写回（否则会把 `temperature_celsius` 改坏）。
+    static func metricTitle(for raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return ReadingMetric.other.displayName }
+        let known = SceneTrigger.displayMetricName(trimmed)
+        if known != trimmed { return known }
+        // 体重 / 步频 / 速度等服务端指标不在场景别名表里，用统一读数展示映射兜底。
+        let presentation = ReadingMetricPresentation.title(rawMetric: trimmed, fallback: .other)
+        return presentation == ReadingMetric.other.displayName ? trimmed : presentation
     }
 
     private func updateWeekdayButtons() {
@@ -463,6 +506,9 @@ final class SceneEditorViewController: UIViewController {
             button.setTitleColor(selected ? Palette.primary : Palette.textSecondary, for: .normal)
             button.accessibilityValue = selected ? L10n.t("common.on") : L10n.t("common.off")
         }
+        weekdayHint.text = selectedWeekdays.isEmpty
+            ? L10n.t("scene.editor.everyDay")
+            : L10n.t("scene.editor.selectedDaysOnly")
     }
 
     private func device(for reference: SceneDeviceReference) -> SavedDevice? {
@@ -520,6 +566,22 @@ final class SceneEditorViewController: UIViewController {
         label.textColor = Palette.textTertiary
         label.numberOfLines = 0
         return label
+    }
+}
+
+/// 目录设备类型只用于展示：服务端原始键保留在 `selectedDeviceType`，界面显示可读名。
+enum SceneDeviceTypeName {
+    static func displayName(_ raw: String) -> String {
+        let key = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { return L10n.t("scene.editor.deviceTypeUnset") }
+        switch key.lowercased() {
+        case "environmental_sensor": return L10n.t("scene.deviceType.environmentalSensor")
+        case "cycling_speed_cadence": return L10n.t("scene.deviceType.cycling")
+        case "heart_rate_monitor": return L10n.t("scene.deviceType.heartRate")
+        case "smart_scale": return L10n.t("scene.deviceType.smartScale")
+        case "thermometer": return L10n.t("scene.deviceType.thermometer")
+        default: return key
+        }
     }
 }
 

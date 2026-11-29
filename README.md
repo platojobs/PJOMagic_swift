@@ -13,12 +13,12 @@
 
 | 项 | 结果 |
 | --- | --- |
-| 版本 | **v0.31.20**（`MARKETING_VERSION 0.31.20`，`CURRENT_PROJECT_VERSION 61`，tag `v0.31.20`） |
-| 本版主题 | 归属统一读契约 0.23.0 的 `ownerUserId`：删掉 entityId 前缀 / clientId / 本地是否存在等启发式，本人 = `ownerUserId == 当前 userId`；迁移默认值由服务端事实覆盖，重装后自己的设备不再被误判共享只读 |
+| 版本 | **v0.31.21**（`MARKETING_VERSION 0.31.21`，`CURRENT_PROJECT_VERSION 62`，tag `v0.31.21`） |
+| 本版主题 | 五模块产品走查：场景编辑器改纵向表单并钉住内容宽度，条件类型 / 比较符不再被裁切；编辑保留服务端指标键与目录类型，保存不会把 `temperature_celsius` 改写成「其他」；首页快捷场景空态不再与服务端场景矛盾；`AppError` 补 `LocalizedError`，配对失败不再显示 `codemagic.AppError 错误 4` |
 | 五模块 | 首页 / 智能 / 产品 / 市场 / 我的；设备管理并入首页，规则与场景集中在「智能」 |
 | 核心能力 | BLE 扫描 / 连接 / 四特征读数采集、服务端类型目录、1h–30d 图表、家庭与房间、跨家庭设备迁移、解散家庭、设备基线同步、ownerUserId 归属与共享只读、真实解绑与同步、推送注册、中英双语与动态字体 |
-| 单元测试 | **544 个用例，0 失败**（Xcode 27.2 / iPhone 17 模拟器，`** TEST SUCCEEDED **`；新增重装后仅基线拉回本人设备仍可编辑、迁移默认值被 ownerUserId 覆盖用例） |
-| e2e | **476 通过 / 0 跳过 / 0 失败**（本地与 CI 均为 `PJGoIoT` v0.28.0，fixture；新增 ownerUserId 本人 / 共享 / 伪造上报断言） |
+| 单元测试 | **549 个用例，0 失败**（Xcode 27.2 / iPhone 17 模拟器，`** TEST SUCCEEDED **`；新增场景指标键回写、目录类型可读名、条件字段不越界与 `AppError` 文案用例） |
+| e2e | **476 通过 / 0 跳过 / 0 失败**（本地与 CI 均为 `PJGoIoT` v0.28.0，fixture；本版未改契约用例） |
 | 模拟器构建 | `** BUILD SUCCEEDED **` |
 | CI | [main run 46229736503](https://github.com/platojobs/codemagic/actions/runs/46229736503) / [tag run 46229741143](https://github.com/platojobs/codemagic/actions/runs/46229741143)，均 success；CI e2e 实际后端 v0.28.0，ownerUserId / presence 硬断言通过 |
 | 真机 / 签名 | **未验证**：无真机、无 Apple 开发者账号；BLE、后台任务、APNs 需真机自测 |
@@ -36,7 +36,7 @@
 | 产品 | [products.png](docs/screenshots/products.png) | [详情](docs/screenshots/product-detail.png) |
 | 市场 | [market.png](docs/screenshots/market.png) | — |
 | 我的 | [profile.png](docs/screenshots/profile.png) | [账号与数据](docs/screenshots/account-data.png) · [会话](docs/screenshots/sessions.png) |
-| 智能 | [scenes.png](docs/screenshots/scenes.png) | [AX](docs/screenshots/scenes-ax.png) · [场景详情](docs/screenshots/scene-detail.png) · [规则编辑](docs/screenshots/rule-editor.png) |
+| 智能 | [scenes.png](docs/screenshots/scenes.png) | [AX](docs/screenshots/scenes-ax.png) · [场景详情](docs/screenshots/scene-detail.png) · [场景编辑](docs/screenshots/scene-editor.png) · [规则编辑](docs/screenshots/rule-editor.png) |
 | 房间 | [rooms.png](docs/screenshots/rooms.png) | [详情](docs/screenshots/room-detail.png) · [AX5](docs/screenshots/room-detail-ax5.png) · [iPad](docs/screenshots/room-detail-ipad.png) |
 | 家庭 | [households.png](docs/screenshots/households.png) | [成员只读](docs/screenshots/households-list.png) · [解散家庭](docs/screenshots/dissolve-household.png) |
 | 反馈 | [列表](docs/screenshots/feedback-list.png) | [详情](docs/screenshots/feedback-detail.png) |
@@ -158,4 +158,4 @@ e2e 默认端口 8080，被占用回退 18080，也可 `E2E_PORT=18080`；后端
 | [docs/app-privacy.md](docs/app-privacy.md) | `PrivacyInfo.xcprivacy` 与代码位置逐项对照，含必需理由 API |
 | [codemagic/Resources/PrivacyInfo.xcprivacy](codemagic/Resources/PrivacyInfo.xcprivacy) | 实际打包进 App 的隐私清单 |
 
-当前版本 `v0.31.20`（build 61），未上传 App Store Connect、无审核记录。
+当前版本 `v0.31.21`（build 62），未上传 App Store Connect、无审核记录。

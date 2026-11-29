@@ -34,7 +34,7 @@
 "account.export.urlFailed" = "无法构造导出 URL";
 "account.export.writeFailed" = "写入导出文件失败：%@";
 "account.pairing.encodeFailed" = "配对请求编码失败";
-"account.pairing.keychainFailed" = "配对成功，但 token 写入 Keychain 失败：%@";
+"account.pairing.keychainFailed" = "配对成功，但本机未能保存登录状态：%@。请回到旧设备重新生成接管码后再试。";
 "account.pairing.missingCode" = "配对码响应缺少有效 code / expiresAt";
 "account.pairing.missingToken" = "配对响应缺少 userId / token";
 "account.rateLimited" = "尝试过于频繁，请稍后再试。";
@@ -294,8 +294,8 @@
 "home.loadLocalFailed" = "加载本地数据失败";
 "home.noScanMessage" = "点击开始扫描，附近设备会显示在这里，并保留最近一次结果。";
 "home.noScanTitle" = "还没有扫描记录";
-"home.noScenarios" = "还没有场景";
-"home.noScenariosMessage" = "把常用动作组合成场景，例如连接设备后立即同步。";
+"home.noScenarios" = "还没有本机快捷场景";
+"home.noScenariosMessage" = "快捷场景只包含本机手动动作；服务端场景在「智能 → 场景」查看和编辑。";
 "home.notScanned" = "尚未扫描，点右上角开始";
 "home.quickScenarios" = "快捷场景";
 "home.recentScan" = "显示最近扫描到的设备";
@@ -1160,6 +1160,13 @@
 "scene.editor.offlineSeconds" = "离线时长（秒，60–86400）";
 "scene.editor.rssiThreshold" = "信号阈值（-100–0 dBm）";
 "scene.editor.deviceType" = "设备类型（目录）";
+"scene.editor.deviceTypePlaceholder" = "选择设备后自动带入";
+"scene.editor.deviceTypeUnset" = "未设置";
+"scene.deviceType.environmentalSensor" = "环境传感器";
+"scene.deviceType.cycling" = "骑行速度 / 踏频传感器";
+"scene.deviceType.heartRate" = "心率传感器";
+"scene.deviceType.smartScale" = "智能体脂秤";
+"scene.deviceType.thermometer" = "温度计";
 "scene.editor.metricName" = "指标";
 "scene.editor.comparator" = "比较方式";
 "scene.editor.threshold" = "阈值";
@@ -1168,6 +1175,8 @@
 "scene.editor.timezone" = "时区（IANA）";
 "scene.editor.weekdays" = "重复星期";
 "scene.editor.allDays" = "每天";
+"scene.editor.everyDay" = "未选择星期，按每天执行";
+"scene.editor.selectedDaysOnly" = "仅所选星期执行";
 "scene.editor.cooldown" = "冷却时间（秒）";
 "scene.editor.actions" = "动作（1–4 个，种类不重复）";
 "scene.editor.notify" = "发送通知";
