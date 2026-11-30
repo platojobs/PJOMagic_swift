@@ -108,6 +108,8 @@ final class CoreBluetoothService: NSObject, BluetoothServicing {
     private var gattWriteQueue: [GattWriteOperation] = []
     private var gattReadInFlight: GattReadOperation?
     private var gattWriteInFlight: GattWriteOperation?
+    /// 回调丢失时 8 秒超时复位，避免串行队列被永久堵死。
+    private let gattWatchdog = GattOperationWatchdog()
 
     // MARK: - Init
 
@@ -342,6 +344,7 @@ final class CoreBluetoothService: NSObject, BluetoothServicing {
 
     /// 清空实况拓扑并让在途读取 / 写入立即失败，避免断开后回调悬挂。
     private func resetGattState() {
+        gattWatchdog.disarm()
         gattServicesByID.removeAll()
         gattServiceOrder.removeAll()
         gattCharacteristics.removeAll()
@@ -374,6 +377,7 @@ final class CoreBluetoothService: NSObject, BluetoothServicing {
             let operation = gattWriteQueue.removeFirst()
             gattWriteInFlight = operation
             if operation.withResponse {
+                armGattTimeout()
                 peripheral.writeValue(operation.data, for: operation.characteristic, type: .withResponse)
                 return
             }
@@ -392,7 +396,29 @@ final class CoreBluetoothService: NSObject, BluetoothServicing {
         guard !gattReadQueue.isEmpty else { return }
         let operation = gattReadQueue.removeFirst()
         gattReadInFlight = operation
+        armGattTimeout()
         peripheral.readValue(for: operation.characteristic)
+    }
+
+    private func armGattTimeout() {
+        gattWatchdog.arm { [weak self] in
+            self?.handleGattTimeout()
+        }
+    }
+
+    /// 超时只放弃当前操作并继续队列，不清空已发现拓扑。
+    private func handleGattTimeout() {
+        if let operation = gattReadInFlight {
+            gattReadInFlight = nil
+            operation.completion(.failure(.timedOut))
+            startNextGattOperation()
+            return
+        }
+        if let operation = gattWriteInFlight {
+            gattWriteInFlight = nil
+            operation.completion(.failure(.timedOut))
+            startNextGattOperation()
+        }
     }
 
     private func gattPeripheral() -> CBPeripheral? {
@@ -649,6 +675,7 @@ extension CoreBluetoothService: CBPeripheralDelegate {
         let key = GattTopology.normalize(uuid: characteristic.uuid.uuidString)
         if let operation = gattReadInFlight, operation.key == key {
             gattReadInFlight = nil
+            gattWatchdog.disarm()
             if let error {
                 operation.completion(.failure(.failed(
                     status: (error as NSError).code,
@@ -680,6 +707,7 @@ extension CoreBluetoothService: CBPeripheralDelegate {
         let key = GattTopology.normalize(uuid: characteristic.uuid.uuidString)
         guard let operation = gattWriteInFlight, operation.key == key else { return }
         gattWriteInFlight = nil
+        gattWatchdog.disarm()
         if let error {
             operation.completion(.failure(.failed(
                 status: (error as NSError).code,

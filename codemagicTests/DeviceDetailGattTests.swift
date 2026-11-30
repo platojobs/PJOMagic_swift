@@ -241,6 +241,31 @@ final class DeviceDetailGattTests: XCTestCase {
         XCTAssertEqual(viewModel.gattSnapshot.writes["2a39"]?.byteCount, 0)
     }
 
+    func testTimedOutOperationsShowFailureStatus() throws {
+        let device = makeSavedDevice()
+        let viewModel = try makeViewModel(device: device)
+        viewModel.start()
+        bluetooth.markConnected(device.peripheralID)
+        bluetooth.emitConnection(.connected(peripheralID: device.peripheralID))
+        bluetooth.emitGattTopology(device.peripheralID, services: [writableService, batteryService])
+
+        bluetooth.gattReadResult = .failure(.timedOut)
+        XCTAssertTrue(viewModel.readCharacteristic(batteryCharacteristic))
+        XCTAssertEqual(
+            viewModel.gattReadDisplay(for: batteryCharacteristic),
+            .failed(status: -5)
+        )
+
+        bluetooth.gattWriteResult = .failure(.timedOut)
+        XCTAssertTrue(
+            viewModel.writeCharacteristic(writableCharacteristic, payload: Data([0x0A]))
+        )
+        XCTAssertEqual(
+            viewModel.gattWriteDisplay(for: writableCharacteristic),
+            .failed(status: -5)
+        )
+    }
+
     func testLateWriteAfterDisconnectIsDropped() throws {
         let device = makeSavedDevice()
         let viewModel = try makeViewModel(device: device)

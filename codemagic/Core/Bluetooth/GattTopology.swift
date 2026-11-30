@@ -113,6 +113,7 @@ enum GattReadError: Error, Equatable {
     case notReadable
     case notFound
     case superseded
+    case timedOut
     case failed(status: Int, message: String)
 
     var statusCode: Int {
@@ -121,6 +122,7 @@ enum GattReadError: Error, Equatable {
         case .notReadable: return -2
         case .notFound: return -3
         case .superseded: return -4
+        case .timedOut: return -5
         case .failed(let status, _): return status
         }
     }
@@ -132,6 +134,7 @@ enum GattWriteError: Error, Equatable {
     case notWritable
     case notFound
     case invalidLength
+    case timedOut
     case failed(status: Int, message: String)
 
     var statusCode: Int {
@@ -140,6 +143,7 @@ enum GattWriteError: Error, Equatable {
         case .notWritable: return -2
         case .notFound: return -3
         case .invalidLength: return -4
+        case .timedOut: return -5
         case .failed(let status, _): return status
         }
     }
