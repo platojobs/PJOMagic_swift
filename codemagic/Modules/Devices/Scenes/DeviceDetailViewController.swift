@@ -17,6 +17,7 @@ final class DeviceDetailViewController: UIViewController {
         case mark
         case export
         case signal(reading: DeviceDetailViewModel.SignalReading)
+        case gattRead(GattCharacteristicInfo)
         case emptyState
     }
 
@@ -235,6 +236,7 @@ final class DeviceDetailViewController: UIViewController {
         }
         sections.append(SectionModel(title: L10n.t("device.detail.info"), rows: localRows))
         sections.append(makeDataSection())
+        sections.append(makeLiveGattSection())
 
         if let product = viewModel.product {
             if !product.gattServices.isEmpty {
@@ -347,6 +349,68 @@ final class DeviceDetailViewController: UIViewController {
             }
         }
         return SectionModel(title: L10n.t("device.detail.data"), rows: rows)
+    }
+
+    /// 「实况 GATT」：只展示系统服务发现返回的拓扑；未连接 / 空服务给出明确空态。
+    private func makeLiveGattSection() -> SectionModel {
+        let title = L10n.t("device.detail.gattLive")
+        switch viewModel.gattServicesState {
+        case .disconnected:
+            return SectionModel(
+                title: title,
+                rows: [Row(title: L10n.t("device.detail.gatt.disconnected"), value: "")]
+            )
+        case .empty:
+            return SectionModel(
+                title: title,
+                rows: [Row(title: L10n.t("device.detail.gatt.empty"), value: "")]
+            )
+        case .ready:
+            var rows: [Row] = []
+            for service in viewModel.gattSnapshot.services {
+                rows.append(
+                    Row(
+                        title: service.name.isEmpty ? L10n.t("device.detail.gatt.unknownService") : service.name,
+                        value: GattTopology.displayUUID(service.uuid)
+                    )
+                )
+                for characteristic in service.characteristics {
+                    rows.append(
+                        Row(
+                            title: characteristic.name.isEmpty
+                                ? L10n.t("device.detail.gatt.unknownCharacteristic")
+                                : characteristic.name,
+                            value: gattValueText(for: characteristic),
+                            kind: characteristic.readable ? .gattRead(characteristic) : .value
+                        )
+                    )
+                }
+            }
+            return SectionModel(title: title, rows: rows)
+        }
+    }
+
+    /// 特征行：UUID · 属性；有读取结果时追加真实值 / 失败状态码。
+    private func gattValueText(for characteristic: GattCharacteristicInfo) -> String {
+        var lines = [
+            "\(GattTopology.displayUUID(characteristic.uuid)) · \(characteristic.propertyText)"
+        ]
+        switch viewModel.gattReadDisplay(for: characteristic) {
+        case .value(let hex, let size, let updatedAt):
+            lines.append(
+                L10n.f(
+                    "device.detail.gatt.value",
+                    hex.isEmpty ? "—" : hex,
+                    String(size),
+                    AppDateFormat.relative(updatedAt)
+                )
+            )
+        case .failed(let status):
+            lines.append(L10n.f("device.detail.gatt.readFailed", String(status)))
+        case nil:
+            break
+        }
+        return lines.joined(separator: "\n")
     }
 
     private func formatted(_ value: Double?, unit: String) -> String {
@@ -491,6 +555,20 @@ extension DeviceDetailViewController: UITableViewDataSource {
             cell.configure(reading: reading)
             return cell
 
+        case .gattRead(let characteristic):
+            let cell = makeDetailCell(row: row, secondaryText: row.value)
+            cell.selectionStyle = .none
+            let button = UIButton(type: .system)
+            button.setTitle(L10n.t("device.detail.gatt.read"), for: .normal)
+            button.addAction(
+                UIAction { [weak self] _ in
+                    self?.viewModel.readCharacteristic(characteristic)
+                },
+                for: .touchUpInside
+            )
+            cell.accessoryView = button
+            return cell
+
         case .emptyState:
             return makeDetailCell(row: row, secondaryText: nil)
 
@@ -505,6 +583,7 @@ extension DeviceDetailViewController: UITableViewDataSource {
     private func makeDetailCell(row: Row, secondaryText: String?) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: "DetailCell")
             ?? UITableViewCell(style: .value1, reuseIdentifier: "DetailCell")
+        cell.accessoryView = nil
         var configuration = cell.defaultContentConfiguration()
         configuration.text = row.title
         configuration.secondaryText = secondaryText
@@ -531,6 +610,8 @@ extension DeviceDetailViewController: UITableViewDelegate {
         case .export:
             guard let metric = viewModel.readings.selectedMetric else { return }
             startExport(range: viewModel.readings.selectedRange, metric: metric)
+        case .gattRead(let characteristic):
+            viewModel.readCharacteristic(characteristic)
         default:
             break
         }

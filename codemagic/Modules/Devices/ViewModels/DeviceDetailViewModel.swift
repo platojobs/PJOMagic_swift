@@ -112,6 +112,11 @@ final class DeviceDetailViewModel {
     private var isVisibleForReadings = false
     private var hasStarted = false
     private var isObservingReadings = false
+    /// 实况 GATT 的唯一状态源；断开、换设备、读取失败等规则都在领域层。
+    private let liveSession = GattLiveSession()
+    private(set) var gattSnapshot = GattLiveSession.Snapshot()
+    /// 每次清空会话递增，用于丢弃断开后才返回的读取回调。
+    private var gattGeneration = 0
 
     init(
         device: SavedDevice,
@@ -176,6 +181,14 @@ final class DeviceDetailViewModel {
         bluetooth.connectionHandler = { [weak self] event in
             self?.handle(event)
         }
+        bluetooth.gattTopologyHandler = { [weak self] peripheralID, services in
+            guard let self, peripheralID == self.device.peripheralID else { return }
+            self.liveSession.onServicesDiscovered(
+                deviceID: peripheralID.uuidString,
+                services: services
+            )
+            self.applyGattSnapshot()
+        }
 
         guard bluetooth.state == .poweredOn else {
             notice = L10n.f("device.detail.bluetoothUnavailable", String(describing: bluetooth.state.title))
@@ -193,6 +206,8 @@ final class DeviceDetailViewModel {
         isVisibleForReadings = false
         stopSignalPolling(resetToLastScan: true)
         bluetooth.connectionHandler = nil
+        bluetooth.gattTopologyHandler = nil
+        resetGattSession()
         if isObservingReadings {
             readingsIngestor?.onSaved = nil
             isObservingReadings = false
@@ -233,10 +248,12 @@ final class DeviceDetailViewModel {
         case .failed(let peripheralID, let message) where peripheralID == device.peripheralID:
             notice = L10n.f("device.detail.bluetoothConnectFailed", String(describing: message))
             stopSignalPolling(resetToLastScan: true)
+            resetGattSession()
             fetchInfo()
 
         case .disconnected(let peripheralID, let message) where peripheralID == device.peripheralID:
             stopSignalPolling(resetToLastScan: true)
+            resetGattSession()
             if state == .connecting || state == .loadingInfo {
                 notice = L10n.f("device.detail.bluetoothDisconnected", message ?? L10n.t("common.unknownReason"))
             }
@@ -686,6 +703,70 @@ final class DeviceDetailViewModel {
     /// 分享结束后删除临时 CSV，避免长期留存。
     func removeExportedFile(at url: URL) {
         exportService.removeExportedFile(at: url)
+    }
+
+    // MARK: - Live GATT
+
+    /// 未连接时不展示任何拓扑，即使还残留上一台设备的服务。
+    var gattServicesState: GattServicesState {
+        GattLiveSession.servicesState(
+            connected: DeviceLinkStatus.isConnected(device, bluetooth: bluetooth),
+            services: gattSnapshot.services
+        )
+    }
+
+    func gattReadDisplay(for characteristic: GattCharacteristicInfo) -> GattReadDisplay? {
+        GattLiveSession.readDisplay(
+            gattSnapshot.reads[GattTopology.normalize(uuid: characteristic.uuid)]
+        )
+    }
+
+    /// 立即返回是否可以发起读取；真实结果通过 `onChange` 刷新。
+    @discardableResult
+    func readCharacteristic(_ characteristic: GattCharacteristicInfo) -> Bool {
+        guard characteristic.readable,
+              DeviceLinkStatus.isConnected(device, bluetooth: bluetooth)
+        else {
+            notice = L10n.t("device.detail.gatt.readUnavailable")
+            return false
+        }
+        let generation = gattGeneration
+        bluetooth.readCharacteristic(
+            peripheralID: device.peripheralID,
+            characteristicUUID: characteristic.uuid
+        ) { [weak self] result in
+            guard let self, self.gattGeneration == generation else { return }
+            switch result {
+            case .success(let data):
+                self.liveSession.onRead(
+                    uuid: characteristic.uuid,
+                    data: data,
+                    status: GattStatus.success,
+                    at: self.now()
+                )
+            case .failure(let error):
+                self.liveSession.onRead(
+                    uuid: characteristic.uuid,
+                    data: nil,
+                    status: error.statusCode,
+                    at: self.now()
+                )
+            }
+            self.applyGattSnapshot()
+        }
+        return true
+    }
+
+    private func applyGattSnapshot() {
+        gattSnapshot = liveSession.snapshot
+        onChange?()
+    }
+
+    private func resetGattSession() {
+        gattGeneration &+= 1
+        liveSession.onDisconnected()
+        gattSnapshot = liveSession.snapshot
+        onChange?()
     }
 
     // MARK: - Signal
