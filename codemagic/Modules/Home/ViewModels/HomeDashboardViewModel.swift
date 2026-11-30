@@ -6,6 +6,8 @@ final class HomeDashboardViewModel {
     private(set) var rooms: [Room] = []
     private(set) var scenarios: [Scenario] = []
     private(set) var todayAlertCount: Int = 0
+    /// 告警中心已读基线之后触发的 warning 条数；未建立基线时保持 0，不提示未读。
+    private(set) var unreadAlertCount: Int = 0
     private(set) var searchText: String = ""
     private(set) var sort: DeviceSort
     private(set) var lastError: AppError?
@@ -106,6 +108,11 @@ final class HomeDashboardViewModel {
             let calendar = Calendar.current
             let startOfDay = calendar.startOfDay(for: Date())
             todayAlertCount = (try? scanLogStore.countRuleAlerts(since: startOfDay)) ?? 0
+            if let readCutoff = settingsStore.alertsLastViewedAt {
+                unreadAlertCount = (try? scanLogStore.countRuleAlerts(since: readCutoff)) ?? 0
+            } else {
+                unreadAlertCount = 0
+            }
             latestReadings = [:]
             for device in devices {
                 latestReadings[device.id] = latestReading(deviceID: device.id)

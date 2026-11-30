@@ -315,6 +315,7 @@
 "home.alertSummary.normal" = "正常";
 "home.alertsNoneToday" = "今日无告警";
 "home.alertsToday" = "今日 %@ 条告警";
+"home.alertsUnread" = "%@ 条未读";
 "home.bluetoothDeniedTitle" = "蓝牙权限未开启";
 "home.bluetoothOffMessage" = "请在系统设置中开启蓝牙后重试。";
 "home.bluetoothUnavailableMessage" = "请检查蓝牙状态后重试。";

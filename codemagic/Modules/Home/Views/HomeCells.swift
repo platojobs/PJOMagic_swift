@@ -246,6 +246,7 @@ final class HomeAlertCell: UICollectionViewCell {
     private let card = AppCardControl()
     private let titleLabel = UILabel()
     private let detailLabel = UILabel()
+    private let unreadLabel = UILabel()
     private let countLabel = UILabel()
     private let rightStack = UIStackView()
     private var statusChip: StatusChipView?
@@ -277,6 +278,14 @@ final class HomeAlertCell: UICollectionViewCell {
         detailLabel.lineBreakMode = .byWordWrapping
         detailLabel.lineBreakStrategy = .pushOut
 
+        // 未读基线之后的告警提示；与今日计数语义独立，默认隐藏。
+        unreadLabel.applyFont(AppText.caption.font(weight: .medium))
+        unreadLabel.textColor = Palette.warning
+        unreadLabel.numberOfLines = 0
+        unreadLabel.lineBreakMode = .byWordWrapping
+        unreadLabel.lineBreakStrategy = .pushOut
+        unreadLabel.isHidden = true
+
         countLabel.applyFont(AppText.numericM.font())
         countLabel.textColor = Palette.textPrimary
         countLabel.textAlignment = .right
@@ -287,7 +296,7 @@ final class HomeAlertCell: UICollectionViewCell {
         )
         chevron.tintColor = Palette.textTertiary
 
-        let text = UIStackView(arrangedSubviews: [titleLabel, detailLabel])
+        let text = UIStackView(arrangedSubviews: [titleLabel, detailLabel, unreadLabel])
         text.axis = .vertical
         text.spacing = Layout.space4
 
@@ -334,13 +343,25 @@ final class HomeAlertCell: UICollectionViewCell {
         chevron.isHidden = isAccessibility
     }
 
-    func configure(count: Int, summary: String, detail: String, kind: StatusChipView.Kind, onTap: @escaping () -> Void) {
+    func configure(
+        count: Int,
+        summary: String,
+        detail: String,
+        kind: StatusChipView.Kind,
+        unreadCount: Int = 0,
+        onTap: @escaping () -> Void
+    ) {
         countLabel.text = "\(count)"
         statusChip?.removeFromSuperview()
         let chip = StatusChipView(text: count > 0 ? L10n.t("home.alertSummary.needsAttention") : L10n.t("home.alertSummary.normal"), kind: kind)
         statusChip = chip
         rightStack.addArrangedSubview(chip)
         detailLabel.text = "\(summary) · \(detail)"
+        // 未读数单独一行提示，不复用今日计数，避免两个语义混淆。
+        unreadLabel.isHidden = unreadCount <= 0
+        unreadLabel.text = unreadCount > 0
+            ? L10n.f("home.alertsUnread", String(describing: unreadCount))
+            : nil
         card.onTap(onTap)
     }
 }

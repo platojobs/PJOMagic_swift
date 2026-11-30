@@ -409,7 +409,55 @@ final class DailyReadingsTests: XCTestCase {
         XCTAssertEqual(viewModel.dailyHighlights.first?.metric, "heart_rate")
     }
 
+    // MARK: - 首页未读提示
+
+    func testHomeUnreadIsZeroWithoutReadBaseline() throws {
+        try appendAlert(level: .warning, at: Date())
+        let viewModel = makeViewModel(dailyAPI: nil, now: { Date() })
+
+        viewModel.reload()
+
+        XCTAssertNil(settings.alertsLastViewedAt)
+        XCTAssertEqual(viewModel.unreadAlertCount, 0, "尚未建立已读基线时不提示未读")
+    }
+
+    func testHomeUnreadCountsOnlyWarningsAfterReadCutoff() throws {
+        let cutoff = Date().addingTimeInterval(-3600)
+        settings.alertsLastViewedAt = cutoff
+        try appendAlert(level: .warning, at: cutoff.addingTimeInterval(600))
+        try appendAlert(level: .warning, at: cutoff.addingTimeInterval(-600))
+        try appendAlert(level: .info, at: cutoff.addingTimeInterval(60))
+        let viewModel = makeViewModel(dailyAPI: nil, now: { Date() })
+
+        viewModel.reload()
+
+        XCTAssertEqual(viewModel.unreadAlertCount, 1, "只统计基线之后的 warning 告警")
+    }
+
+    func testTodayAlertCountIsIndependentOfReadBaseline() throws {
+        settings.alertsLastViewedAt = Date().addingTimeInterval(3600)
+        try appendAlert(level: .warning, at: Date())
+        let viewModel = makeViewModel(dailyAPI: nil, now: { Date() })
+
+        viewModel.reload()
+
+        XCTAssertEqual(viewModel.todayAlertCount, 1, "今日计数只看当天真实触发条数")
+        XCTAssertEqual(viewModel.unreadAlertCount, 0, "未读仅看已读基线之后，二者互不影响")
+    }
+
     // MARK: - Helpers
+
+    private func appendAlert(level: ScanLogLevel, at date: Date) throws {
+        try ScanLogStore(database: database).append(
+            ScanLogEntry(
+                occurredAt: date,
+                category: .rule,
+                level: level,
+                message: "测试告警",
+                updatedAt: date
+            )
+        )
+    }
 
     private func makeClient(_ http: StubHTTPClient) -> ReadingsAPIClient {
         let tokenStore = InMemoryTokenStore()

@@ -912,7 +912,8 @@ extension HomeDashboardViewController: UICollectionViewDataSource {
                 count: viewModel.todayAlertCount,
                 summary: viewModel.alertSummaryText,
                 detail: viewModel.alertSummaryDetail,
-                kind: viewModel.alertSummaryKind
+                kind: viewModel.alertSummaryKind,
+                unreadCount: viewModel.unreadAlertCount
             ) { [weak self] in
                 self?.openAlertCenter()
             }

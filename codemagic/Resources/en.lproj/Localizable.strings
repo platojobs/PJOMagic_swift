@@ -315,6 +315,7 @@
 "home.alertSummary.normal" = "Normal";
 "home.alertsNoneToday" = "No alerts today";
 "home.alertsToday" = "%@ alerts today";
+"home.alertsUnread" = "%@ unread";
 "home.bluetoothDeniedTitle" = "Bluetooth permission is off";
 "home.bluetoothOffMessage" = "Turn on Bluetooth in Settings and try again.";
 "home.bluetoothUnavailableMessage" = "Check Bluetooth status and try again.";
