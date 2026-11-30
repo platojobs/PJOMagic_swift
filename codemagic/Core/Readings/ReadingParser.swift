@@ -9,6 +9,16 @@ enum ReadingCharacteristic: String, CaseIterable, Equatable {
     case battery = "2A19"
     /// 温度测量 Temperature Measurement（服务 0x1809）。
     case temperature = "2A6E"
+    /// 相对湿度 Relative Humidity（环境感知服务 0x181A）。
+    case humidity = "2A6F"
+    /// 气压 Pressure（环境感知服务 0x181A）。
+    case pressure = "2A6D"
+    /// 体重测量 Weight Measurement（体重秤服务 0x181D）。
+    case weight = "2A9D"
+    /// 体脂率（身体成分服务 0x181B）。
+    case bodyFat = "2A9B"
+    /// BMI（身体成分服务 0x181B）。
+    case bmi = "2A9C"
     /// Nordic UART TX（服务 6E400001-B5A3-F393-E0A9-E50E24DCCA9E）。
     case nordicUART = "6E400003-B5A3-F393-E0A9-E50E24DCCA9E"
 
@@ -17,6 +27,11 @@ enum ReadingCharacteristic: String, CaseIterable, Equatable {
         case .heartRate: return L10n.t("metric.heartRate")
         case .battery: return L10n.t("metric.battery")
         case .temperature: return L10n.t("metric.temperature")
+        case .humidity: return L10n.t("metric.humidity")
+        case .pressure: return L10n.t("metric.pressure")
+        case .weight: return L10n.t("metric.weight")
+        case .bodyFat: return L10n.t("metric.bodyFat")
+        case .bmi: return "BMI"
         case .nordicUART: return "Nordic UART"
         }
     }
@@ -26,6 +41,9 @@ enum ReadingCharacteristic: String, CaseIterable, Equatable {
         case .heartRate: return "180D"
         case .battery: return "180F"
         case .temperature: return "1809"
+        case .humidity, .pressure: return "181A"
+        case .weight: return "181D"
+        case .bodyFat, .bmi: return "181B"
         case .nordicUART: return "6E400001-B5A3-F393-E0A9-E50E24DCCA9E"
         }
     }
@@ -77,6 +95,11 @@ enum ReadingParser {
         case .heartRate: return parseHeartRate(sample.data)
         case .battery: return parseBattery(sample.data)
         case .temperature: return parseTemperature(sample.data)
+        case .humidity: return parseHumidity(sample.data)
+        case .pressure: return parsePressure(sample.data)
+        case .weight: return parseWeight(sample.data)
+        case .bodyFat: return parseBodyFat(sample.data)
+        case .bmi: return parseBMI(sample.data)
         case .nordicUART: return parseNordicUART(sample.data)
         }
     }
@@ -149,6 +172,69 @@ enum ReadingParser {
         default:
             return .failure("温度数据长度不支持（\(data.count) 字节）")
         }
+    }
+
+    // MARK: - 湿度 0x2A6F
+
+    /// 相对湿度：uint16 小端，分辨率 0.01%，0…100% 都合法（0% 不是缺测）。
+    static func parseHumidity(_ data: Data) -> ReadingParseResult {
+        guard data.count >= 2 else { return .failure("湿度数据长度不足") }
+        let percent = Double(uint16LE(data)) / 100.0
+        guard percent.isFinite, percent >= 0, percent <= 100 else {
+            return .failure("湿度数值越界")
+        }
+        return .success(ParsedReading(metric: .relativeHumidity, value: percent, unit: "%"))
+    }
+
+    // MARK: - 气压 0x2A6D
+
+    /// 气压：uint32 小端，分辨率 0.1 Pa，统一换算为 hPa；≤0 或 >2000 hPa 视为无效。
+    static func parsePressure(_ data: Data) -> ReadingParseResult {
+        guard data.count >= 4 else { return .failure("气压数据长度不足") }
+        let hPa = Double(uint32LE(data)) / 1000.0
+        guard hPa.isFinite, hPa > 0, hPa <= 2000 else {
+            return .failure("气压数值越界")
+        }
+        return .success(ParsedReading(metric: .pressureHpa, value: hPa, unit: "hPa"))
+    }
+
+    // MARK: - 体重 0x2A9D
+
+    /// 体重：flags 首字节 bit0=1 表示英制 0.01 lb，否则公制 0.005 kg；
+    /// 只取体重字段，英制统一换算为 kg；≤0 或 >500 kg 视为无效。
+    static func parseWeight(_ data: Data) -> ReadingParseResult {
+        guard data.count >= 3 else { return .failure("体重数据长度不足") }
+        let flags = data[data.startIndex]
+        let raw = Double(uint16LE(data, offset: 1))
+        let kg = (flags & 0x01) == 0 ? raw * 0.005 : raw * 0.01 * 0.45359237
+        guard kg.isFinite, kg > 0, kg <= 500 else {
+            return .failure("体重数值越界")
+        }
+        return .success(ParsedReading(metric: .weightKg, value: kg, unit: "kg"))
+    }
+
+    // MARK: - 体脂 0x2A9B
+
+    /// 体脂率：uint16 小端，分辨率 0.1%，0…100% 合法。
+    static func parseBodyFat(_ data: Data) -> ReadingParseResult {
+        guard data.count >= 2 else { return .failure("体脂数据长度不足") }
+        let percent = Double(uint16LE(data)) / 10.0
+        guard percent.isFinite, percent >= 0, percent <= 100 else {
+            return .failure("体脂数值越界")
+        }
+        return .success(ParsedReading(metric: .bodyFatPercent, value: percent, unit: "%"))
+    }
+
+    // MARK: - BMI 0x2A9C
+
+    /// BMI：uint16 小端，分辨率 0.1；≤0 或 >100 视为无效。
+    static func parseBMI(_ data: Data) -> ReadingParseResult {
+        guard data.count >= 2 else { return .failure("BMI 数据长度不足") }
+        let bmi = Double(uint16LE(data)) / 10.0
+        guard bmi.isFinite, bmi > 0, bmi <= 100 else {
+            return .failure("BMI 数值越界")
+        }
+        return .success(ParsedReading(metric: .bmi, value: bmi, unit: "kg/m²"))
     }
 
     // MARK: - Nordic UART TX
@@ -226,8 +312,8 @@ enum ReadingParser {
         return value
     }
 
-    private static func uint16LE(_ data: Data) -> UInt16 {
-        let bytes = Array(data.prefix(2))
+    private static func uint16LE(_ data: Data, offset: Int = 0) -> UInt16 {
+        let bytes = Array(data.dropFirst(offset).prefix(2))
         return UInt16(bytes[0]) | (UInt16(bytes[1]) << 8)
     }
 

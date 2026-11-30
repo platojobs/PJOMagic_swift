@@ -1,3 +1,4 @@
+import CoreBluetooth
 import XCTest
 @testable import codemagic
 
@@ -159,6 +160,62 @@ final class ReadingGoldenTableTests: XCTestCase {
         XCTAssertEqual(parsed.readings[1].metric, .battery)
         XCTAssertEqual(parsed.readings[1].value, 88, accuracy: 1e-9)
         XCTAssertEqual(parsed.readings[1].unit, "%")
+    }
+
+    // MARK: - 湿度 / 气压 / 体重 / 体脂 / BMI（标准 GATT，与 Android 黄金表一致）
+
+    func testHumidityGoldenCases() {
+        assertSingle(.humidity, [0x88, 0x13], metric: .relativeHumidity, value: 50, unit: "%")
+        assertSingle(.humidity, [0x00, 0x00], metric: .relativeHumidity, value: 0, unit: "%")
+        assertSingle(.humidity, [0x10, 0x27], metric: .relativeHumidity, value: 100, unit: "%")
+        assertDropped(.humidity, [0x11, 0x27])
+        assertDropped(.humidity, [0x88])
+    }
+
+    func testPressureGoldenCases() {
+        assertSingle(
+            .pressure,
+            [0x02, 0x76, 0x0F, 0x00],
+            metric: .pressureHpa,
+            value: 1013.25,
+            unit: "hPa",
+            accuracy: 1e-6
+        )
+        assertDropped(.pressure, [0x00, 0x00, 0x00, 0x00])
+        assertDropped(.pressure, [0x02, 0x76, 0x0F])
+    }
+
+    func testWeightGoldenCases() {
+        assertSingle(.weight, [0x00, 0xB0, 0x36], metric: .weightKg, value: 70, unit: "kg")
+        assertSingle(
+            .weight,
+            [0x01, 0x48, 0x3C],
+            metric: .weightKg,
+            value: 154.32 * 0.45359237,
+            unit: "kg",
+            accuracy: 1e-6
+        )
+        assertDropped(.weight, [0x00, 0x00, 0x00])
+        assertDropped(.weight, [0x00, 0xB0])
+    }
+
+    func testBodyFatGoldenCases() {
+        assertSingle(.bodyFat, [0xB9, 0x00], metric: .bodyFatPercent, value: 18.5, unit: "%")
+        assertDropped(.bodyFat, [0xE9, 0x03])
+    }
+
+    func testBMIGoldenCases() {
+        assertSingle(.bmi, [0xE0, 0x00], metric: .bmi, value: 22.4, unit: "kg/m²")
+        assertDropped(.bmi, [0x00, 0x00])
+        assertDropped(.bmi, [0xE0])
+    }
+
+    func testExtendedStandardCharacteristicsAreRecognized() {
+        XCTAssertEqual(ReadingCharacteristic.from(uuid: CBUUID(string: "2A6F")), .humidity)
+        XCTAssertEqual(ReadingCharacteristic.from(uuid: CBUUID(string: "2A6D")), .pressure)
+        XCTAssertEqual(ReadingCharacteristic.from(uuid: CBUUID(string: "2A9D")), .weight)
+        XCTAssertEqual(ReadingCharacteristic.from(uuid: CBUUID(string: "2A9B")), .bodyFat)
+        XCTAssertEqual(ReadingCharacteristic.from(uuid: CBUUID(string: "2A9C")), .bmi)
     }
 
     // MARK: - 空字节
