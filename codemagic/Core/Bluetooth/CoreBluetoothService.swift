@@ -63,6 +63,8 @@ final class CoreBluetoothService: NSObject, BluetoothServicing {
     /// 需要订阅读数的外设；连接成功或已连接时开始服务发现。
     private var readingPeripheralID: UUID?
     private var notifiedCharacteristics: [CBUUID: CBCharacteristic] = [:]
+    /// 已主动读取过的特征，避免重复服务发现触发重复读数。
+    private var readCharacteristics: Set<CBUUID> = []
     /// 每个外设同一时间只挂一个 RSSI 读取请求，避免轮询重叠时回调悬挂。
     private var rssiCompletions: [UUID: (Result<Int, Error>) -> Void] = [:]
 
@@ -226,6 +228,7 @@ final class CoreBluetoothService: NSObject, BluetoothServicing {
             }
         }
         notifiedCharacteristics.removeAll()
+        readCharacteristics.removeAll()
     }
 
     // MARK: - Private
@@ -361,6 +364,10 @@ extension CoreBluetoothService: CBCentralManagerDelegate {
         if let pending = rssiCompletions.removeValue(forKey: peripheral.identifier) {
             pending(.failure(BluetoothRSSIError.notConnected))
         }
+        if peripheral.identifier == readingPeripheralID {
+            notifiedCharacteristics.removeAll()
+            readCharacteristics.removeAll()
+        }
         connectionHandler?(
             .disconnected(
                 peripheralID: peripheral.identifier,
@@ -414,11 +421,15 @@ extension CoreBluetoothService: CBPeripheralDelegate {
         guard error == nil else { return }
         for characteristic in service.characteristics ?? [] {
             guard ReadingCharacteristic.from(uuid: characteristic.uuid) != nil else { continue }
-            guard characteristic.properties.contains(.notify) || characteristic.properties.contains(.indicate) else {
-                continue
+            let properties = characteristic.properties
+            if properties.contains(.notify) || properties.contains(.indicate) {
+                notifiedCharacteristics[characteristic.uuid] = characteristic
+                peripheral.setNotifyValue(true, for: characteristic)
             }
-            notifiedCharacteristics[characteristic.uuid] = characteristic
-            peripheral.setNotifyValue(true, for: characteristic)
+            // 可读特征主动读一次初始值（与 Android 一致）；只读特征（如 BMI）靠这次读取拿数据。
+            if properties.contains(.read), readCharacteristics.insert(characteristic.uuid).inserted {
+                peripheral.readValue(for: characteristic)
+            }
         }
     }
 
