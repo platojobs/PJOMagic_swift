@@ -91,6 +91,11 @@ struct DeviceReading: Identifiable, Equatable {
     var displayText: String {
         unit.isEmpty ? displayValue : "\(displayValue) \(unit)"
     }
+
+    /// 最近记录展示：未完成同步的读数明确标注「待同步」，避免离线数据看起来已上传。
+    var displayTextWithSyncState: String {
+        syncState == .synced ? displayText : "\(displayText) · \(L10n.t("sync.state.pending"))"
+    }
 }
 
 /// 24 小时汇总，形状与 `GET .../readings/summary` 一致；也用于本地降级计算。

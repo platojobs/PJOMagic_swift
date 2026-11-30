@@ -488,6 +488,19 @@ final class ReadingsIngestorTests: XCTestCase {
         )
     }
 
+    func testReadingDisplayTextMarksPendingSyncState() {
+        var reading = DeviceReading(
+            deviceID: UUID(),
+            metric: .temperatureCelsius,
+            value: 24.56,
+            unit: "℃"
+        )
+        XCTAssertEqual(reading.displayTextWithSyncState, "24.6 ℃ · \(L10n.t("sync.state.pending"))")
+
+        reading.syncState = .synced
+        XCTAssertEqual(reading.displayTextWithSyncState, "24.6 ℃", "已同步读数不额外标注")
+    }
+
     func testReadingRuleTriggerIsLoggedWithValueThresholdAndUnit() throws {
         let rule = DeviceRule(
             name: "高温告警",

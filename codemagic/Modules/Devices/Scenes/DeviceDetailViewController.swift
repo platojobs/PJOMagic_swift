@@ -344,7 +344,7 @@ final class DeviceDetailViewController: UIViewController {
                 rows.append(
                     Row(
                         title: AppDateFormat.absolute(reading.recordedAt),
-                        value: reading.displayText
+                        value: reading.displayTextWithSyncState
                     )
                 )
             }
