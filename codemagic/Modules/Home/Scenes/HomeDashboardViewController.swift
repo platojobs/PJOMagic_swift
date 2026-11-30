@@ -19,6 +19,7 @@ final class HomeDashboardViewController: UIViewController {
     // MARK: - Subviews
 
     private let collectionView: UICollectionView
+    private let refreshControl = UIRefreshControl()
     private let searchBar = UISearchBar()
     private let sortButton = AppButton(style: .filterChip, title: L10n.t("devices.sort"), symbolName: "arrow.up.arrow.down")
     private let roomButton = AppButton(style: .filterChip, title: L10n.t("room.manage"), symbolName: "square.grid.2x2")
@@ -231,7 +232,16 @@ final class HomeDashboardViewController: UIViewController {
         collectionView.contentInset.bottom = Layout.space24
         collectionView.collectionViewLayout = makeLayout()
         collectionView.translatesAutoresizingMaskIntoConstraints = false
+        refreshControl.addTarget(self, action: #selector(handlePullToRefresh), for: .valueChanged)
+        collectionView.refreshControl = refreshControl
         view.addSubview(collectionView)
+    }
+
+    /// 下拉刷新：本地设备 / 计数立即重读，今日读数强制请求；远端返回后结束指示器。
+    @objc private func handlePullToRefresh() {
+        viewModel.refreshAll { [weak self] in
+            self?.refreshControl.endRefreshing()
+        }
     }
 
     private func configureControls() {

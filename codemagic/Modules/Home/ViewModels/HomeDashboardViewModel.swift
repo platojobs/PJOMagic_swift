@@ -183,6 +183,13 @@ final class HomeDashboardViewModel {
         requestDailyReadings()
     }
 
+    /// 下拉刷新：本地数据立即重读，今日读数强制绕过节流；远端完成后结束刷新指示器。
+    /// 未配置读数接口或家庭远端 id 缺失时同样回调，避免指示器一直转。
+    func refreshAll(completion: @escaping () -> Void) {
+        reload()
+        requestDailyReadings(force: true, completion: completion)
+    }
+
     func toggleDailyExpanded() {
         guard showsDailyExpand else { return }
         isDailyExpanded.toggle()
@@ -580,8 +587,11 @@ final class HomeDashboardViewModel {
     ///
     /// 换家庭 / 跨天 / 换时区会清空旧汇总，并用 generation 丢弃迟到回调；
     /// 失败保留同上下文上一次成功数据，空 items 不展示。
-    private func requestDailyReadings() {
-        guard let dailyReadingsAPI else { return }
+    private func requestDailyReadings(force: Bool = false, completion: (() -> Void)? = nil) {
+        guard let dailyReadingsAPI else {
+            completion?()
+            return
+        }
         let scope: DailyReadingsScope
         let householdID: String?
         if let current = currentHousehold {
@@ -592,7 +602,10 @@ final class HomeDashboardViewModel {
             householdID = nil
         }
         // 家庭口径必须带 householdId；远端 id 缺失时保持不请求，不猜测家庭。
-        if scope == .household, householdID?.isEmpty != false { return }
+        if scope == .household, householdID?.isEmpty != false {
+            completion?()
+            return
+        }
 
         let timeZone = dailyTimeZone()
         let timestamp = now()
@@ -610,10 +623,17 @@ final class HomeDashboardViewModel {
             dailyGeneration += 1
         }
 
-        if isDailyLoading { return }
-        if let last = dailyLastAttemptAt {
+        if isDailyLoading {
+            completion?()
+            return
+        }
+        // 手动下拉刷新不受节流限制；自动刷新仍按成功 60s / 失败 20s 控制。
+        if !force, let last = dailyLastAttemptAt {
             let lifetime = dailyLastSucceeded ? 60.0 : 20.0
-            if timestamp.timeIntervalSince(last) < lifetime { return }
+            if timestamp.timeIntervalSince(last) < lifetime {
+                completion?()
+                return
+            }
         }
 
         isDailyLoading = true
@@ -642,6 +662,7 @@ final class HomeDashboardViewModel {
                 self.dailyLastSucceeded = false
             }
             self.onChange?()
+            completion?()
         }
     }
 

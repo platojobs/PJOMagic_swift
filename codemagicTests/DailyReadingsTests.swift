@@ -379,6 +379,31 @@ final class DailyReadingsTests: XCTestCase {
         XCTAssertEqual(api.requests.count, 4, "失败 20s 后允许重试")
     }
 
+    func testPullToRefreshBypassesThrottleAndCompletes() throws {
+        var current = try XCTUnwrap(SyncDateCodec.parse("2026-11-30T02:00:00Z"))
+        let api = FakeDailyReadingsAPI()
+        api.result = .success(makeSummary(items: [makeItem(metric: "heart_rate", count: 1)]))
+        let viewModel = makeViewModel(dailyAPI: api, now: { current })
+        viewModel.reload()
+        XCTAssertEqual(api.requests.count, 1)
+
+        current = current.addingTimeInterval(10)
+        var completions = 0
+        viewModel.refreshAll { completions += 1 }
+
+        XCTAssertEqual(api.requests.count, 2, "下拉刷新绕过节流窗口")
+        XCTAssertEqual(completions, 1, "远端返回后结束刷新指示器")
+    }
+
+    func testPullToRefreshCompletesWithoutDailyAPI() {
+        let viewModel = makeViewModel(dailyAPI: nil, now: { Date() })
+        var completed = false
+
+        viewModel.refreshAll { completed = true }
+
+        XCTAssertTrue(completed, "未配置读数接口时也要结束刷新指示器")
+    }
+
     func testHomeSwitchesHouseholdAndDropsLateSummary() throws {
         let personal = try seedHousehold(name: "我的家", personal: true)
         let shared = try seedHousehold(name: "共享家", personal: false)
