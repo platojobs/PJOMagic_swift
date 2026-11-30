@@ -13,12 +13,12 @@
 
 | 项 | 结果 |
 | --- | --- |
-| 版本 | **v0.31.44**（`MARKETING_VERSION 0.31.44`，`CURRENT_PROJECT_VERSION 85`；本地已实现，未推送 / 打 tag） |
-| 本版主题 | 设备详情「最近记录」标注待同步：未完成上传的读数显示「值 · 待同步」，已同步读数保持原样 |
+| 版本 | **v0.31.45**（`MARKETING_VERSION 0.31.45`，`CURRENT_PROJECT_VERSION 86`；本地已实现，未推送 / 打 tag） |
+| 本版主题 | 首页今日告警卡显示未读数：已读基线之后触发的 warning 告警额外展示「N 条未读」，今日计数语义不变 |
 | 五模块 | 首页 / 智能 / 产品 / 市场 / 我的；设备管理并入首页，规则与场景集中在「智能」 |
-| 核心能力 | BLE 扫描 / 连接 / 多特征读数采集、实况 GATT 服务发现、可读特征读取、可写特征十六进制写入与读写超时复位、服务端类型目录、1h–30d 图表、设备详情最近记录云端回填、首页今日读数（账号 / 家庭口径，可展开全部指标，可见时自动刷新并显示更新时间）、家庭与房间、跨家庭设备迁移、解散家庭、设备基线同步、读数落库即时同步、前台 15 分钟周期同步、本机规则 / 场景备份与合并恢复、服务端场景动作（通知 / 日志 / 标记）、ownerUserId 归属与共享只读、真实解绑与同步、推送注册、标准 GATT 指标（湿度 / 气压 / 体重 / 体脂 / BMI）、设备详情最近记录分页与待同步标注、服务端场景最近执行时间、本地规则最近触发时间、同步待上传分解（设备 / 场景 / 读数）、告警中心未读、未读筛选与一键已读、中英双语与动态字体 |
-| 单元测试 | **672 个用例，0 失败**（Xcode 27.2 / iPhone 18 Pro 模拟器，`** TEST SUCCEEDED **`；新增最近记录待同步 / 已同步展示用例） |
-| e2e | **493 通过 / 0 跳过 / 0 失败**（沿用 v0.31.27 结果；本版只改设备详情最近记录展示，未改网络契约与写路径，本地无 PJGoIoT / Postgres 故未重跑；上一轮为本地与 CI `PJGoIoT` v0.30.0，fixture；覆盖旧成员定向归属快照、新家庭归属、`updatedAt` / `serverSeq` 推进与 seq 严格单调，即前台周期拉取所走的同一条增量入口） |
+| 核心能力 | BLE 扫描 / 连接 / 多特征读数采集、实况 GATT 服务发现、可读特征读取、可写特征十六进制写入与读写超时复位、服务端类型目录、1h–30d 图表、设备详情最近记录云端回填、首页今日读数（账号 / 家庭口径，可展开全部指标，可见时自动刷新并显示更新时间）、家庭与房间、跨家庭设备迁移、解散家庭、设备基线同步、读数落库即时同步、前台 15 分钟周期同步、本机规则 / 场景备份与合并恢复、服务端场景动作（通知 / 日志 / 标记）、ownerUserId 归属与共享只读、真实解绑与同步、推送注册、标准 GATT 指标（湿度 / 气压 / 体重 / 体脂 / BMI）、设备详情最近记录分页与待同步标注、服务端场景最近执行时间、本地规则最近触发时间、同步待上传分解（设备 / 场景 / 读数）、告警中心未读、未读筛选与一键已读、首页未读提示、中英双语与动态字体 |
+| 单元测试 | **675 个用例，0 失败**（Xcode 27.2 / iPhone 18 Pro 模拟器，`** TEST SUCCEEDED **`；新增首页未读提示无基线 / 基线后计数 / 今日计数独立用例） |
+| e2e | **493 通过 / 0 跳过 / 0 失败**（沿用 v0.31.27 结果；本版只改首页告警卡未读展示，未改网络契约与写路径，本地无 PJGoIoT / Postgres 故未重跑；上一轮为本地与 CI `PJGoIoT` v0.30.0，fixture；覆盖旧成员定向归属快照、新家庭归属、`updatedAt` / `serverSeq` 推进与 seq 严格单调，即前台周期拉取所走的同一条增量入口） |
 | 模拟器构建 | `** BUILD SUCCEEDED **` |
 | CI | 本版尚未推送，运行链接待推送后回填 |
 | 真机 / 签名 | **未验证**：无真机、无 Apple 开发者账号；BLE、后台任务、APNs 需真机自测 |
@@ -32,7 +32,7 @@
 
 | 页面 | iPhone | 大字号 / 特殊态 |
 | --- | --- | --- |
-| 首页 | [home.png](docs/screenshots/home.png) · [今日读数](docs/screenshots/home-daily.png) · [全部指标](docs/screenshots/home-daily-expand.png) · [更新时间](docs/screenshots/home-daily-updated.png) · [底部](docs/screenshots/home-bottom.png) · [200%](docs/screenshots/home-200.png) | [AX](docs/screenshots/home-ax.png) · [AX 底部](docs/screenshots/home-ax-bottom.png) · [详情 · 最近记录分页](docs/screenshots/device-detail-recent-more.png) · [待同步标注](docs/screenshots/device-detail-recent-pending.png) · [详情 · 实况 GATT](docs/screenshots/device-detail-gatt.png) · [写入确认](docs/screenshots/device-detail-gatt-write.png) · [待解绑](docs/screenshots/device-unbind-pending.png) · [移入家庭](docs/screenshots/move-household.png) · [共享只读](docs/screenshots/shared-readonly.png) |
+| 首页 | [home.png](docs/screenshots/home.png) · [今日读数](docs/screenshots/home-daily.png) · [全部指标](docs/screenshots/home-daily-expand.png) · [更新时间](docs/screenshots/home-daily-updated.png) · [未读告警](docs/screenshots/home-alerts-unread.png) · [底部](docs/screenshots/home-bottom.png) · [200%](docs/screenshots/home-200.png) | [AX](docs/screenshots/home-ax.png) · [AX 底部](docs/screenshots/home-ax-bottom.png) · [详情 · 最近记录分页](docs/screenshots/device-detail-recent-more.png) · [待同步标注](docs/screenshots/device-detail-recent-pending.png) · [详情 · 实况 GATT](docs/screenshots/device-detail-gatt.png) · [写入确认](docs/screenshots/device-detail-gatt-write.png) · [待解绑](docs/screenshots/device-unbind-pending.png) · [移入家庭](docs/screenshots/move-household.png) · [共享只读](docs/screenshots/shared-readonly.png) |
 | 告警 | [未读与全部已读](docs/screenshots/alerts-unread.png) · [未读筛选](docs/screenshots/alerts-unread-filter.png) | — |
 | 产品 | [products.png](docs/screenshots/products.png) · [标准 GATT 指标](docs/screenshots/products-standard-metrics.png)（离线缓存） | [详情](docs/screenshots/product-detail.png) |
 | 市场 | [market.png](docs/screenshots/market.png) | — |
@@ -162,4 +162,4 @@ e2e 默认端口 8080，被占用回退 18080，也可 `E2E_PORT=18080`；后端
 | [docs/app-privacy.md](docs/app-privacy.md) | `PrivacyInfo.xcprivacy` 与代码位置逐项对照，含必需理由 API |
 | [codemagic/Resources/PrivacyInfo.xcprivacy](codemagic/Resources/PrivacyInfo.xcprivacy) | 实际打包进 App 的隐私清单 |
 
-当前版本 `v0.31.44`（build 85），未上传 App Store Connect、无审核记录。
+当前版本 `v0.31.45`（build 86），未上传 App Store Connect、无审核记录。
