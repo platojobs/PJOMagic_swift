@@ -13,12 +13,12 @@
 
 | 项 | 结果 |
 | --- | --- |
-| 版本 | **v0.31.39**（`MARKETING_VERSION 0.31.39`，`CURRENT_PROJECT_VERSION 80`；本地已实现，未推送 / 打 tag） |
-| 本版主题 | 设备详情「最近记录」分页加载：先展示 20 条，点「加载更早记录」逐页展开；本地 7 天优先，本地为空时云端回填并沿游标续拉，只展示不写库 |
+| 版本 | **v0.31.40**（`MARKETING_VERSION 0.31.40`，`CURRENT_PROJECT_VERSION 81`；本地已实现，未推送 / 打 tag） |
+| 本版主题 | 服务端场景卡片显示「最近执行」：读取真实 `lastRunAt`（场景引擎执行后落库）并按相对时间展示；从未执行不展示占位 |
 | 五模块 | 首页 / 智能 / 产品 / 市场 / 我的；设备管理并入首页，规则与场景集中在「智能」 |
-| 核心能力 | BLE 扫描 / 连接 / 多特征读数采集、实况 GATT 服务发现、可读特征读取、可写特征十六进制写入与读写超时复位、服务端类型目录、1h–30d 图表、设备详情最近记录云端回填、首页今日读数（账号 / 家庭口径，可展开全部指标，可见时自动刷新并显示更新时间）、家庭与房间、跨家庭设备迁移、解散家庭、设备基线同步、读数落库即时同步、前台 15 分钟周期同步、本机规则 / 场景备份与合并恢复、服务端场景动作（通知 / 日志 / 标记）、ownerUserId 归属与共享只读、真实解绑与同步、推送注册、标准 GATT 指标（湿度 / 气压 / 体重 / 体脂 / BMI）、设备详情最近记录分页、告警中心未读与一键已读、中英双语与动态字体 |
-| 单元测试 | **665 个用例，0 失败**（Xcode 27.2 / iPhone 18 Pro 模拟器，`** TEST SUCCEEDED **`；新增本地 20 条分页、云端游标续拉与换指标重置分页用例） |
-| e2e | **493 通过 / 0 跳过 / 0 失败**（沿用 v0.31.27 结果；本版只改设备详情本地列表分页与云端游标续拉，未改网络契约与写路径，本地无 PJGoIoT / Postgres 故未重跑；上一轮为本地与 CI `PJGoIoT` v0.30.0，fixture；覆盖旧成员定向归属快照、新家庭归属、`updatedAt` / `serverSeq` 推进与 seq 严格单调，即前台周期拉取所走的同一条增量入口） |
+| 核心能力 | BLE 扫描 / 连接 / 多特征读数采集、实况 GATT 服务发现、可读特征读取、可写特征十六进制写入与读写超时复位、服务端类型目录、1h–30d 图表、设备详情最近记录云端回填、首页今日读数（账号 / 家庭口径，可展开全部指标，可见时自动刷新并显示更新时间）、家庭与房间、跨家庭设备迁移、解散家庭、设备基线同步、读数落库即时同步、前台 15 分钟周期同步、本机规则 / 场景备份与合并恢复、服务端场景动作（通知 / 日志 / 标记）、ownerUserId 归属与共享只读、真实解绑与同步、推送注册、标准 GATT 指标（湿度 / 气压 / 体重 / 体脂 / BMI）、设备详情最近记录分页、服务端场景最近执行时间、告警中心未读与一键已读、中英双语与动态字体 |
+| 单元测试 | **666 个用例，0 失败**（Xcode 27.2 / iPhone 18 Pro 模拟器，`** TEST SUCCEEDED **`；新增场景未执行不展示最近执行、执行后按 `lastRunAt` 生成相对时间用例） |
+| e2e | **493 通过 / 0 跳过 / 0 失败**（沿用 v0.31.27 结果；本版只改场景卡片本地展示，未改网络契约与写路径，本地无 PJGoIoT / Postgres 故未重跑；上一轮为本地与 CI `PJGoIoT` v0.30.0，fixture；覆盖旧成员定向归属快照、新家庭归属、`updatedAt` / `serverSeq` 推进与 seq 严格单调，即前台周期拉取所走的同一条增量入口） |
 | 模拟器构建 | `** BUILD SUCCEEDED **` |
 | CI | 本版尚未推送，运行链接待推送后回填 |
 | 真机 / 签名 | **未验证**：无真机、无 Apple 开发者账号；BLE、后台任务、APNs 需真机自测 |
@@ -37,7 +37,7 @@
 | 产品 | [products.png](docs/screenshots/products.png) · [标准 GATT 指标](docs/screenshots/products-standard-metrics.png)（离线缓存） | [详情](docs/screenshots/product-detail.png) |
 | 市场 | [market.png](docs/screenshots/market.png) | — |
 | 我的 | [profile.png](docs/screenshots/profile.png) | [账号与数据](docs/screenshots/account-data.png) · [会话](docs/screenshots/sessions.png) |
-| 智能 | [scenes.png](docs/screenshots/scenes.png) | [AX](docs/screenshots/scenes-ax.png) · [场景详情](docs/screenshots/scene-detail.png) · [场景编辑](docs/screenshots/scene-editor.png) · [规则编辑](docs/screenshots/rule-editor.png) |
+| 智能 | [scenes.png](docs/screenshots/scenes.png) · [最近执行](docs/screenshots/smart-scene-last-run.png) | [AX](docs/screenshots/scenes-ax.png) · [场景详情](docs/screenshots/scene-detail.png) · [场景编辑](docs/screenshots/scene-editor.png) · [规则编辑](docs/screenshots/rule-editor.png) |
 | 房间 | [rooms.png](docs/screenshots/rooms.png) | [详情](docs/screenshots/room-detail.png) · [AX5](docs/screenshots/room-detail-ax5.png) · [iPad](docs/screenshots/room-detail-ipad.png) |
 | 家庭 | [households.png](docs/screenshots/households.png) | [成员只读](docs/screenshots/households-list.png) · [解散家庭](docs/screenshots/dissolve-household.png) |
 | 反馈 | [列表](docs/screenshots/feedback-list.png) | [详情](docs/screenshots/feedback-detail.png) |
@@ -66,7 +66,7 @@
 - 指标阈值：指标 + 比较符 + 阈值 + 连续 N 条（1–5，默认 1），判定接在读数落库之后；恢复只在确实发过通知后补一条。
 - 推荐规则只按设备真实出现过的指标生成，不列出没有的指标。
 - 阈值告警通知：首次命中请求授权，1 / 5 / 30 分钟节流（默认 5），点击通知进详情。
-- 场景：服务端场景（离线 / RSSI / 指标 / 定时 + 通知 / 日志 / 标记，五字段 LWW）+ 仅本机手动场景（连接 / 断开 / 采集 / 静音 / 同步）。
+- 场景：服务端场景（离线 / RSSI / 指标 / 定时 + 通知 / 日志 / 标记，五字段 LWW）+ 仅本机手动场景（连接 / 断开 / 采集 / 静音 / 同步）。服务端场景卡片显示真实「最近执行」相对时间，从未执行不展示占位。
 - 「标记设备」动作真实生效：本人设备写入 `markedAt` 并进入待同步，下一次 `POST /sync/push` 按字段级 LWW 上报；共享只读设备不写入、只记一条警告，标记内容同时保留在触发日志里。
 
 ### 产品 / 市场
@@ -162,4 +162,4 @@ e2e 默认端口 8080，被占用回退 18080，也可 `E2E_PORT=18080`；后端
 | [docs/app-privacy.md](docs/app-privacy.md) | `PrivacyInfo.xcprivacy` 与代码位置逐项对照，含必需理由 API |
 | [codemagic/Resources/PrivacyInfo.xcprivacy](codemagic/Resources/PrivacyInfo.xcprivacy) | 实际打包进 App 的隐私清单 |
 
-当前版本 `v0.31.39`（build 80），未上传 App Store Connect、无审核记录。
+当前版本 `v0.31.40`（build 81），未上传 App Store Connect、无审核记录。
