@@ -1204,6 +1204,7 @@
 "scene.cell.toggleA11y" = "Enable or disable scene";
 "scene.cell.device" = "Device %@";
 "scene.cell.nextFire" = "Next %@";
+"scene.cell.lastRun" = "Last run %@";
 "scene.cell.a11y" = "%@, %@, %@";
 "scene.cell.enabledState" = "%@";
 "scene.run.skippedMissing" = "Scene \"%@\" was skipped because its device was removed";

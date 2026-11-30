@@ -15,6 +15,22 @@ final class SceneStoreTests: XCTestCase {
         testDatabase.cleanUp()
     }
 
+    // MARK: - Last run
+
+    /// 场景从未执行时不展示「最近执行」，执行后按真实 lastRunAt 生成相对时间。
+    func testLastRunTextOnlyShownWhenSceneHasRun() {
+        var scene = makeScene()
+        XCTAssertNil(SmartViewModel.lastRunText(at: scene.lastRunAt))
+
+        scene.lastRunAt = Date(timeIntervalSince1970: 900)
+        let text = SmartViewModel.lastRunText(
+            at: scene.lastRunAt,
+            now: Date(timeIntervalSince1970: 1_200)
+        )
+        XCTAssertNotNil(text)
+        XCTAssertFalse(text?.isEmpty ?? true)
+    }
+
     // MARK: - Round trip
 
     func testInsertAndFetchPreservesFields() throws {

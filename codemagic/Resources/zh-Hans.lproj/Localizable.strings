@@ -1204,6 +1204,7 @@
 "scene.cell.toggleA11y" = "启用或停用场景";
 "scene.cell.device" = "设备 %@";
 "scene.cell.nextFire" = "下次 %@";
+"scene.cell.lastRun" = "最近执行 %@";
 "scene.cell.a11y" = "%@，%@，%@";
 "scene.cell.enabledState" = "已%@";
 "scene.run.skippedMissing" = "场景「%@」引用的设备已移除，已跳过执行";

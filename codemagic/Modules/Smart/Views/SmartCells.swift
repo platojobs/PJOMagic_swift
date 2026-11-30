@@ -181,6 +181,7 @@ final class SceneAutomationCell: UITableViewCell {
         deviceMissing: Bool,
         deviceName: String?,
         nextFire: String?,
+        lastRun: String?,
         onToggle: @escaping (Bool) -> Void
     ) {
         // AX 档名称与徽章横排会互相挤压，改用上下排；在 configure 里切换，
@@ -201,6 +202,9 @@ final class SceneAutomationCell: UITableViewCell {
         }
         if let nextFire {
             details.append(L10n.f("scene.cell.nextFire", nextFire))
+        }
+        if let lastRun {
+            details.append(L10n.f("scene.cell.lastRun", lastRun))
         }
         if rejected {
             details.append(L10n.f("scene.cell.rejectedReason", scene.rejectionText))

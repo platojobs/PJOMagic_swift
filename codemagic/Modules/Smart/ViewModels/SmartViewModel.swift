@@ -68,6 +68,16 @@ final class SmartViewModel {
         Self.relativeFormatter.localizedString(for: entry.occurredAt, relativeTo: Date())
     }
 
+    /// 服务端场景的最近执行时间；从未执行时返回 nil，不展示占位。
+    func lastRunText(for scene: Scene) -> String? {
+        Self.lastRunText(at: scene.lastRunAt)
+    }
+
+    static func lastRunText(at date: Date?, now: Date = Date()) -> String? {
+        guard let date else { return nil }
+        return Self.relativeFormatter.localizedString(for: date, relativeTo: now)
+    }
+
     var deviceOptionsForRule: [(id: UUID?, name: String)] {
         [(nil, L10n.t("smart.allDevices"))] + savedDevices.map { ($0.id, $0.displayName) }
     }

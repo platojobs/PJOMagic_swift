@@ -353,7 +353,8 @@ extension SmartViewController: UITableViewDataSource {
                 scene: scene,
                 deviceMissing: viewModel.isDeviceMissing(scene),
                 deviceName: viewModel.sceneDeviceName(scene),
-                nextFire: viewModel.nextFireText(for: scene)
+                nextFire: viewModel.nextFireText(for: scene),
+                lastRun: viewModel.lastRunText(for: scene)
             ) { [weak self] isOn in
                 guard isOn != scene.enabled else { return }
                 self?.viewModel.toggleScene(id: scene.id)
