@@ -1012,6 +1012,10 @@
 "product.type.other.detail" = "No standard measurement characteristic detected; only basic information is shown.";
 "products.filter.all" = "All";
 "products.filtered.emptyTitle" = "No models of this type";
+"products.searchPlaceholder" = "Search model / vendor / type";
+"products.search.emptyTitle" = "No products match \"%@\"";
+"products.search.emptyMessage" = "Try a shorter keyword, or clear filters and browse by type.";
+"products.search.clear" = "Clear Filters";
 "products.filtered.emptyMessage" = "The server's model catalog has no device of this capability type. Switch to another type.";
 
 "about.documents" = "Documents";

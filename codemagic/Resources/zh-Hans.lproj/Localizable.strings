@@ -1012,6 +1012,10 @@
 "product.type.other.detail" = "未识别到标准读数特征，仅展示基础信息。";
 "products.filter.all" = "全部";
 "products.filtered.emptyTitle" = "该类型暂无型号";
+"products.searchPlaceholder" = "搜索型号 / 厂商 / 类型";
+"products.search.emptyTitle" = "没有匹配「%@」的产品";
+"products.search.emptyMessage" = "试试更短的关键词，或清除筛选后按类型浏览。";
+"products.search.clear" = "清除筛选";
 "products.filtered.emptyMessage" = "服务端型号码表中没有该能力类型的设备，可切换到其它类型。";
 
 "about.documents" = "文档";

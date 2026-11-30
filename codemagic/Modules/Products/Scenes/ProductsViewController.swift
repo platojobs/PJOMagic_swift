@@ -11,6 +11,7 @@ final class ProductsViewController: UIViewController {
     private let categoryBarContainer = UIView()
     private let statusFooterView = UIView()
     private let statusLabel = AppTheme.makeLabel(style: .caption1, color: Palette.textTertiary)
+    private let searchController = UISearchController(searchResultsController: nil)
 
     private let viewModel: ProductsViewModel
     private let savedDeviceStore: SavedDeviceStore?
@@ -30,6 +31,7 @@ final class ProductsViewController: UIViewController {
         super.viewDidLoad()
         title = L10n.t("tab.products")
         view.backgroundColor = AppTheme.Palette.background
+        configureSearch()
         configureCategoryBar()
         configureTableView()
         configureStatusFooter()
@@ -44,6 +46,23 @@ final class ProductsViewController: UIViewController {
             self?.reloadContent()
         }
         viewModel.loadIfNeeded()
+    }
+
+    private func configureSearch() {
+        searchController.searchResultsUpdater = self
+        searchController.obscuresBackgroundDuringPresentation = false
+        searchController.searchBar.placeholder = L10n.t("products.searchPlaceholder")
+        searchController.searchBar.autocapitalizationType = .none
+        searchController.searchBar.autocorrectionType = .no
+        navigationItem.searchController = searchController
+        navigationItem.hidesSearchBarWhenScrolling = false
+        definesPresentationContext = true
+    }
+
+    private func clearFilters() {
+        viewModel.resetFilters()
+        searchController.searchBar.text = ""
+        searchController.isActive = false
     }
 
     private func configureCategoryBar() {
@@ -133,15 +152,23 @@ final class ProductsViewController: UIViewController {
         case .loaded where viewModel.products.isEmpty:
             skeletonController.end()
             showCategoryBar()
-            emptyStateView.configure(
-                symbolName: SymbolName.product,
-                title: L10n.t("products.filtered.emptyTitle"),
-                message: L10n.t("products.filtered.emptyMessage"),
-                actionTitle: L10n.t("products.filter.all"),
-                action: { [weak self] in
-                    self?.viewModel.selectCategory(.all)
-                }
-            )
+            if viewModel.hasActiveSearch {
+                emptyStateView.configure(
+                    symbolName: SymbolName.product,
+                    title: L10n.f("products.search.emptyTitle", viewModel.searchText),
+                    message: L10n.t("products.search.emptyMessage"),
+                    actionTitle: L10n.t("products.search.clear"),
+                    action: { [weak self] in self?.clearFilters() }
+                )
+            } else {
+                emptyStateView.configure(
+                    symbolName: SymbolName.product,
+                    title: L10n.t("products.filtered.emptyTitle"),
+                    message: L10n.t("products.filtered.emptyMessage"),
+                    actionTitle: L10n.t("products.search.clear"),
+                    action: { [weak self] in self?.clearFilters() }
+                )
+            }
             tableView.backgroundView = emptyStateView
 
         case .loaded:
@@ -226,5 +253,11 @@ extension ProductsViewController: UITableViewDelegate {
             savedDeviceStore: savedDeviceStore
         )
         navigationController?.pushViewController(detail, animated: true)
+    }
+}
+
+extension ProductsViewController: UISearchResultsUpdating {
+    func updateSearchResults(for searchController: UISearchController) {
+        viewModel.updateSearch(searchController.searchBar.text ?? "")
     }
 }
