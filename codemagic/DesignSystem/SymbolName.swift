@@ -21,6 +21,7 @@ enum SymbolName {
     static let bluetooth = "antenna.radiowaves.left.and.right"
     static let bluetoothPoweredOff = "antenna.radiowaves.left.and.right.slash"
     static let warning = "exclamationmark.triangle.fill"
+    static let alert = "bell.badge"
     static let checkmark = "checkmark.circle.fill"
     static let signalEmpty = "wifi.slash"
 

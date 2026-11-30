@@ -22,6 +22,14 @@ enum ScanLogCategory: String, Codable, CaseIterable {
 enum ScanLogLevel: String, Codable {
     case info
     case warning
+
+    /// 告警中心列表里的级别标签；warning 是规则 / 场景触发，info 是恢复或其他记录。
+    var title: String {
+        switch self {
+        case .warning: return L10n.t("alerts.level.alert")
+        case .info: return L10n.t("alerts.level.info")
+        }
+    }
 }
 
 /// 一条本地扫描日志，参与同步字段与业务表一致。

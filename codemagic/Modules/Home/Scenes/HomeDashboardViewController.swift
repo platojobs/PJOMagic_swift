@@ -717,6 +717,17 @@ final class HomeDashboardViewController: UIViewController {
         tabBarController?.selectedIndex = 1
     }
 
+    /// 今日告警卡片进入告警记录；空态或需要调整规则时再切到「智能」。
+    private func openAlertCenter() {
+        let controller = AlertCenterViewController(
+            viewModel: AlertCenterViewModel(store: environment.scanLogStore)
+        ) { [weak self] in
+            self?.navigationController?.popToRootViewController(animated: false)
+            self?.tabBarController?.selectedIndex = 1
+        }
+        navigationController?.pushViewController(controller, animated: true)
+    }
+
     /// 通知深链：刷新后打开指定设备详情。
     func openDeviceDetail(deviceID: UUID) {
         viewModel.reload()
@@ -833,7 +844,7 @@ extension HomeDashboardViewController: UICollectionViewDataSource {
                 detail: viewModel.alertSummaryDetail,
                 kind: viewModel.alertSummaryKind
             ) { [weak self] in
-                self?.openSmart()
+                self?.openAlertCenter()
             }
             return cell
 
