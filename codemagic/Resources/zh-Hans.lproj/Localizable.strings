@@ -216,6 +216,9 @@
 "device.detail.readingInfo" = "正在读取设备信息";
 "device.detail.readingInfoProgress" = "正在读取设备信息…";
 "device.detail.recentRecords" = "最近记录";
+"device.detail.loadMoreRecent" = "加载更早记录";
+"device.detail.loadingMoreRecent" = "加载中…";
+"device.detail.recentShown" = "已显示 %@ 条";
 "device.detail.selectMetric" = "选择指标";
 "device.detail.signal" = "信号强度";
 "device.detail.signalDetailLive" = "%@ · 实时读数 · 读数于 %@";

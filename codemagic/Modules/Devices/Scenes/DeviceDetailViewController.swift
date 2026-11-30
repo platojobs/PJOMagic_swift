@@ -16,6 +16,7 @@ final class DeviceDetailViewController: UIViewController {
         case roomPicker
         case mark
         case export
+        case loadMoreRecent
         case signal(reading: DeviceDetailViewModel.SignalReading)
         case gattCharacteristic(GattCharacteristicInfo)
         case emptyState
@@ -347,6 +348,17 @@ final class DeviceDetailViewController: UIViewController {
                     )
                 )
             }
+            if state.recentHasMore {
+                rows.append(
+                    Row(
+                        title: L10n.t("device.detail.loadMoreRecent"),
+                        value: state.isLoadingMoreRecent
+                            ? L10n.t("device.detail.loadingMoreRecent")
+                            : L10n.f("device.detail.recentShown", String(describing: state.recent.count)),
+                        kind: .loadMoreRecent
+                    )
+                )
+            }
         }
         return SectionModel(title: L10n.t("device.detail.data"), rows: rows)
     }
@@ -610,6 +622,12 @@ extension DeviceDetailViewController: UITableViewDataSource {
             cell.selectionStyle = .default
             return cell
 
+        case .loadMoreRecent:
+            let cell = makeDetailCell(row: row, secondaryText: row.value)
+            cell.accessoryType = .disclosureIndicator
+            cell.selectionStyle = .default
+            return cell
+
         case .mark:
             let cell = makeDetailCell(row: row, secondaryText: row.value)
             cell.accessoryType = .disclosureIndicator
@@ -690,6 +708,8 @@ extension DeviceDetailViewController: UITableViewDelegate {
         case .export:
             guard let metric = viewModel.readings.selectedMetric else { return }
             startExport(range: viewModel.readings.selectedRange, metric: metric)
+        case .loadMoreRecent:
+            viewModel.loadMoreRecent()
         case .gattCharacteristic(let characteristic):
             if characteristic.readable {
                 viewModel.readCharacteristic(characteristic)

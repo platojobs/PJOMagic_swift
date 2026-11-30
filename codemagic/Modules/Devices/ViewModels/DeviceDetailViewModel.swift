@@ -20,6 +20,9 @@ final class DeviceDetailViewModel {
         var interval: DateInterval = ReadingsRange.hour24.interval()
         var points: [DeviceReading] = []
         var recent: [DeviceReading] = []
+        /// 最近记录是否还有更早的数据可继续加载。
+        var recentHasMore = false
+        var isLoadingMoreRecent = false
         var summary: ReadingSummary?
         var unit: String = ""
         var isSummaryFromCloud = false
@@ -113,6 +116,13 @@ final class DeviceDetailViewModel {
     /// 云端最近记录回填：本地没有记录时才请求一次，仅展示、不落库。
     private var recentCloudMetric: ReadingMetric?
     private var hasRequestedCloudRecent = false
+    /// 最近记录分页：本地与云端都按 20 条一页加载，避免一次渲染过多行。
+    private enum RecentSource { case local, cloud }
+    private static let recentPageSize = 20
+    private var recentDisplayLimit = DeviceDetailViewModel.recentPageSize
+    private var recentSource: RecentSource = .local
+    private var recentCloudCursor: String?
+    private var loadedRecentMetric: ReadingMetric?
     /// 每次换指标 / 离开页面递增，用于丢弃过期的云端最近记录回调。
     private var recentCloudGeneration = 0
     private static let maxCloudRecent = 20
@@ -482,6 +492,8 @@ final class DeviceDetailViewModel {
         applyLocalSeries()
 
         guard let metric = readings.selectedMetric else {
+            resetRecentPaging()
+            loadedRecentMetric = nil
             readings.points = []
             readings.recent = []
             readings.summary = nil
@@ -489,9 +501,12 @@ final class DeviceDetailViewModel {
             return
         }
 
-        let recent = (try? readingsStore.fetchRecent(deviceID: device.id, metric: metric, limit: 60)) ?? []
-        readings.points = recent.reversed()
-        readings.recent = Array(recent.prefix(20))
+        if loadedRecentMetric != metric {
+            // 换指标后从第一页重新开始，不沿用上一个指标的分页上限。
+            resetRecentPaging()
+            loadedRecentMetric = metric
+        }
+        refreshLocalRecent(metric: metric)
         // 重装 / 新设备本地没有历史时，用服务端真实读数补齐「最近记录」。
         refreshRecentFromCloudIfNeeded()
 
@@ -501,6 +516,97 @@ final class DeviceDetailViewModel {
         if readings.unit.isEmpty {
             readings.unit = readings.summary?.unit ?? metric.defaultUnit
         }
+    }
+
+    /// 按当前分页上限读取本地最近记录；多取一条用于判断是否还有更早记录。
+    private func refreshLocalRecent(metric: ReadingMetric) {
+        let fetched = (try? readingsStore.fetchRecent(
+            deviceID: device.id,
+            metric: metric,
+            limit: recentDisplayLimit + 1
+        )) ?? []
+        // 本地刷新不能把云端回填的列表清空；本地真正出现记录后再切回本地来源。
+        if fetched.isEmpty, recentSource == .cloud, !readings.recent.isEmpty {
+            return
+        }
+        recentSource = .local
+        readings.points = fetched.reversed()
+        readings.recent = Array(fetched.prefix(recentDisplayLimit))
+        readings.recentHasMore = fetched.count > recentDisplayLimit
+    }
+
+    private func resetRecentPaging() {
+        recentDisplayLimit = Self.recentPageSize
+        recentSource = .local
+        recentCloudCursor = nil
+        readings.recentHasMore = false
+        readings.isLoadingMoreRecent = false
+    }
+
+    /// 「加载更早记录」：本地按页扩大上限，云端沿游标续拉下一页。
+    func loadMoreRecent() {
+        guard readings.recentHasMore, !readings.isLoadingMoreRecent,
+              let metric = readings.selectedMetric else { return }
+        switch recentSource {
+        case .local:
+            recentDisplayLimit += Self.recentPageSize
+            refreshLocalRecent(metric: metric)
+        case .cloud:
+            loadMoreCloudRecent(metric: metric)
+        }
+    }
+
+    private func loadMoreCloudRecent(metric: ReadingMetric) {
+        guard let cursor = recentCloudCursor else {
+            readings.recentHasMore = false
+            return
+        }
+        readings.isLoadingMoreRecent = true
+        let generation = recentCloudGeneration
+        readingsService.fetchReadings(
+            platform: device.platform,
+            externalID: device.externalID,
+            metricName: metric.rawValue,
+            from: nil,
+            to: nil,
+            limit: Self.maxCloudRecent,
+            cursor: cursor
+        ) { [weak self] result in
+            guard let self,
+                  self.recentCloudGeneration == generation,
+                  self.readings.selectedMetric == metric
+            else { return }
+            self.readings.isLoadingMoreRecent = false
+            guard case .success(let page) = result else {
+                // 失败保留当前列表与「加载更多」入口，允许用户重试。
+                return
+            }
+            let existing = Set(self.readings.recent.map { "\($0.recordedAt.timeIntervalSince1970)-\($0.value)" })
+            let items = self.makeCloudReadings(from: page, metric: metric).filter {
+                !existing.contains("\($0.recordedAt.timeIntervalSince1970)-\($0.value)")
+            }
+            self.readings.recent.append(contentsOf: items)
+            self.recentCloudCursor = page.nextCursor
+            self.readings.recentHasMore = page.hasMore && page.nextCursor != nil
+        }
+    }
+
+    /// 云端读数转成本地展示模型；只用于展示，不写入数据库。
+    private func makeCloudReadings(from page: ReadingsPage, metric: ReadingMetric) -> [DeviceReading] {
+        let fallbackUnit = currentMetricInfo(metric)?.unit ?? metric.defaultUnit
+        return page.items
+            .filter { $0.recordedAt.timeIntervalSince1970 > 0 }
+            .sorted { $0.recordedAt > $1.recordedAt }
+            .map { item in
+                DeviceReading(
+                    deviceID: device.id,
+                    metric: ReadingMetric.normalized(item.metric.isEmpty ? metric.rawValue : item.metric),
+                    value: item.value,
+                    unit: item.unit.isEmpty ? fallbackUnit : item.unit,
+                    recordedAt: item.recordedAt,
+                    syncState: .synced
+                )
+            }
     }
 
     /// 本地没有最近记录时，从服务端拉取该指标的真实读数补进列表；
@@ -517,7 +623,6 @@ final class DeviceDetailViewModel {
         hasRequestedCloudRecent = true
         recentCloudGeneration += 1
         let generation = recentCloudGeneration
-        let deviceID = device.id
         readingsService.fetchReadings(
             platform: device.platform,
             externalID: device.externalID,
@@ -535,22 +640,12 @@ final class DeviceDetailViewModel {
                   case .success(let page) = result
             else { return }
 
-            let fallbackUnit = self.currentMetricInfo(metric)?.unit ?? metric.defaultUnit
-            let items = page.items
-                .filter { $0.recordedAt.timeIntervalSince1970 > 0 }
-                .sorted { $0.recordedAt > $1.recordedAt }
-                .prefix(Self.maxCloudRecent)
-                .map { item in
-                    DeviceReading(
-                        deviceID: deviceID,
-                        metric: ReadingMetric.normalized(item.metric.isEmpty ? metric.rawValue : item.metric),
-                        value: item.value,
-                        unit: item.unit.isEmpty ? fallbackUnit : item.unit,
-                        recordedAt: item.recordedAt,
-                        syncState: .synced
-                    )
-                }
-            self.readings.recent = Array(items)
+            let items = self.makeCloudReadings(from: page, metric: metric)
+            guard !items.isEmpty else { return }
+            self.recentSource = .cloud
+            self.recentCloudCursor = page.nextCursor
+            self.readings.recent = Array(items.prefix(Self.maxCloudRecent))
+            self.readings.recentHasMore = page.hasMore && page.nextCursor != nil
         }
     }
 

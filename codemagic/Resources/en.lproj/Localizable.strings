@@ -216,6 +216,9 @@
 "device.detail.readingInfo" = "Reading device info";
 "device.detail.readingInfoProgress" = "Reading device info…";
 "device.detail.recentRecords" = "Recent records";
+"device.detail.loadMoreRecent" = "Load earlier records";
+"device.detail.loadingMoreRecent" = "Loading…";
+"device.detail.recentShown" = "%@ shown";
 "device.detail.selectMetric" = "Select metric";
 "device.detail.signal" = "Signal strength";
 "device.detail.signalDetailLive" = "%@ · live · read at %@";

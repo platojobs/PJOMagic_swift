@@ -335,15 +335,144 @@ final class DeviceDetailViewModelTests: XCTestCase {
         )
         XCTAssertEqual(try readingsStore.pendingCount(deviceID: device.id), 0)
     }
+
+    // MARK: - 最近记录分页
+
+    /// 本地记录超过一页时先展示 20 条，点「加载更早记录」再逐页展开。
+    func testRecentRecordsPaginateLocalHistory() throws {
+        let device = makeSavedDevice()
+        let now = Date()
+        for index in 0..<25 {
+            try readingsStore.insert(
+                DeviceReading(
+                    deviceID: device.id,
+                    metric: .temperatureCelsius,
+                    value: Double(25 - index),
+                    unit: "℃",
+                    recordedAt: now.addingTimeInterval(TimeInterval(-index * 60))
+                )
+            )
+        }
+
+        let viewModel = try makeViewModel(device: device)
+        viewModel.start()
+        viewModel.setVisible(true)
+
+        XCTAssertEqual(viewModel.readings.recent.count, 20)
+        XCTAssertTrue(viewModel.readings.recentHasMore)
+        XCTAssertEqual(viewModel.readings.recent.first?.value, 25)
+
+        viewModel.loadMoreRecent()
+
+        XCTAssertEqual(viewModel.readings.recent.count, 25)
+        XCTAssertFalse(viewModel.readings.recentHasMore)
+        XCTAssertEqual(viewModel.readings.recent.last?.value, 1, "更早记录按时间倒序追加")
+    }
+
+    /// 云端回填也支持沿 `nextCursor` 续拉下一页，且仍不写库。
+    func testRecentRecordsLoadMoreFromCloudPages() throws {
+        let device = makeSavedDevice()
+        let now = Date()
+        let service = StubDetailReadingsService()
+        service.metricsResult = .success(ReadingMetrics(items: [
+            ReadingMetricInfo(metric: "temperature_celsius", unit: "℃", count: 3, lastAt: now)
+        ]))
+        service.readingsPages = [
+            ReadingsPage(
+                items: [
+                    ReadingItem(id: "a", metric: "temperature_celsius", value: 23.4, unit: "℃", recordedAt: now),
+                    ReadingItem(id: "b", metric: "temperature_celsius", value: 22.1, unit: "℃",
+                                recordedAt: now.addingTimeInterval(-60)),
+                ],
+                nextCursor: "page-2",
+                hasMore: true
+            ),
+            ReadingsPage(
+                items: [
+                    ReadingItem(id: "c", metric: "temperature_celsius", value: 20.5, unit: "℃",
+                                recordedAt: now.addingTimeInterval(-120)),
+                ],
+                nextCursor: nil,
+                hasMore: false
+            ),
+        ]
+
+        let viewModel = try makeViewModel(device: device, readingsService: service)
+        viewModel.start()
+        viewModel.setVisible(true)
+
+        XCTAssertEqual(viewModel.readings.recent.map(\.value), [23.4, 22.1])
+        XCTAssertTrue(viewModel.readings.recentHasMore)
+
+        viewModel.loadMoreRecent()
+
+        XCTAssertEqual(viewModel.readings.recent.map(\.value), [23.4, 22.1, 20.5])
+        XCTAssertFalse(viewModel.readings.recentHasMore)
+        XCTAssertEqual(service.requestedCursors.count, 2)
+        XCTAssertNil(service.requestedCursors[0])
+        XCTAssertEqual(service.requestedCursors[1], "page-2")
+        XCTAssertTrue(
+            (try readingsStore.fetchRecent(deviceID: device.id, metric: .temperatureCelsius, limit: 20)).isEmpty,
+            "云端分页仍然只展示，不落库"
+        )
+    }
+
+    /// 切换指标后分页上限回到第一页，不能沿用上一个指标已展开的条数。
+    func testRecentPagingResetsWhenMetricChanges() throws {
+        let device = makeSavedDevice()
+        let now = Date()
+        for index in 0..<25 {
+            try readingsStore.insert(
+                DeviceReading(
+                    deviceID: device.id,
+                    metric: .temperatureCelsius,
+                    value: Double(25 - index),
+                    unit: "℃",
+                    recordedAt: now.addingTimeInterval(TimeInterval(-index * 60))
+                )
+            )
+            try readingsStore.insert(
+                DeviceReading(
+                    deviceID: device.id,
+                    metric: .relativeHumidity,
+                    value: Double(60 - index),
+                    unit: "%",
+                    recordedAt: now.addingTimeInterval(TimeInterval(-index * 60))
+                )
+            )
+        }
+
+        let viewModel = try makeViewModel(device: device)
+        viewModel.start()
+        viewModel.setVisible(true)
+        viewModel.selectReadingsMetric(.temperatureCelsius)
+        XCTAssertEqual(viewModel.readings.recent.count, 20)
+        XCTAssertTrue(viewModel.readings.recentHasMore)
+
+        viewModel.loadMoreRecent()
+        XCTAssertEqual(viewModel.readings.recent.count, 25)
+
+        viewModel.selectReadingsMetric(.relativeHumidity)
+        XCTAssertEqual(viewModel.readings.recent.count, 20, "换指标后重新从第一页开始")
+        XCTAssertTrue(viewModel.readings.recentHasMore)
+    }
 }
 
 private final class StubDetailReadingsService: ReadingsAPIServicing {
     var metricsResult: Result<ReadingMetrics, AppError> = .success(ReadingMetrics())
     var readingsResult: Result<ReadingsPage, AppError> = .success(ReadingsPage())
+    /// 按顺序返回的分页结果；非空时优先于 `readingsResult`，用于验证游标翻页。
+    var readingsPages: [ReadingsPage] = []
     var seriesResult: Result<ReadingsSeries, AppError> = .failure(.network("stub"))
     var summaryResult: Result<ReadingSummary, AppError> = .failure(.network("stub"))
     private(set) var readingsCalls = 0
     private(set) var requestedMetricNames: [String] = []
+    private(set) var requestedCursors: [String?] = []
+
+    private func nextReadingsPage(cursor: String?) -> ReadingsPage? {
+        requestedCursors.append(cursor)
+        return readingsPages.isEmpty ? nil : readingsPages.removeFirst()
+    }
 
     func fetchReadings(
         platform: String,
@@ -357,7 +486,7 @@ private final class StubDetailReadingsService: ReadingsAPIServicing {
     ) {
         readingsCalls += 1
         requestedMetricNames.append(metric.rawValue)
-        completion(readingsResult)
+        completion(nextReadingsPage(cursor: cursor).map { .success($0) } ?? readingsResult)
     }
 
     func fetchReadings(
@@ -372,7 +501,7 @@ private final class StubDetailReadingsService: ReadingsAPIServicing {
     ) {
         readingsCalls += 1
         requestedMetricNames.append(metricName)
-        completion(readingsResult)
+        completion(nextReadingsPage(cursor: cursor).map { .success($0) } ?? readingsResult)
     }
 
     func fetchSummary(
