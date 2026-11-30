@@ -1,10 +1,12 @@
 import UIKit
+import UniformTypeIdentifiers
 
 /// 「我的」页：蓝牙权限自检、本地扫描日志入口、家庭管理、同步状态、帮助/反馈、基础设置与关于。
 final class ProfileViewController: UIViewController {
     private enum Section: Int, CaseIterable {
         case bluetooth
         case localData
+        case localBackup
         case household
         case sync
         case accountData
@@ -24,6 +26,7 @@ final class ProfileViewController: UIViewController {
     private let savedDeviceStore: SavedDeviceStore?
     private let householdService: HouseholdService?
     private let feedbackCoordinator: FeedbackCoordinator?
+    private let backupService: LocalBackupService?
     /// 409 后保留未消耗令牌，用户从家庭页返回可直接重试，无需重新申请。
     private var pendingDeletionChallenge: DeletionChallenge?
     /// 导出请求代次；取消或重新发起后旧回调不再弹分享。
@@ -35,7 +38,8 @@ final class ProfileViewController: UIViewController {
         roomStore: RoomStore? = nil,
         savedDeviceStore: SavedDeviceStore? = nil,
         householdService: HouseholdService? = nil,
-        feedbackCoordinator: FeedbackCoordinator? = nil
+        feedbackCoordinator: FeedbackCoordinator? = nil,
+        backupService: LocalBackupService? = nil
     ) {
         self.viewModel = viewModel
         self.scanLogStore = scanLogStore
@@ -43,6 +47,7 @@ final class ProfileViewController: UIViewController {
         self.savedDeviceStore = savedDeviceStore
         self.householdService = householdService
         self.feedbackCoordinator = feedbackCoordinator
+        self.backupService = backupService
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -404,6 +409,91 @@ final class ProfileViewController: UIViewController {
         present(activity, animated: true)
     }
 
+    // MARK: - 本机备份（规则 + 仅本机场景）
+
+    private func exportLocalBackup() {
+        guard let backupService else { return }
+        do {
+            let url = try backupService.writeTemporaryFile()
+            let activity = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+            activity.completionWithItemsHandler = { _, _, _, _ in
+                // 分享或取消后删除临时文件，不在沙盒长期留存备份。
+                try? FileManager.default.removeItem(at: url)
+            }
+            if let popover = activity.popoverPresentationController {
+                popover.sourceView = tableView
+                popover.sourceRect = tableView.rectForRow(
+                    at: IndexPath(row: 0, section: Section.localBackup.rawValue)
+                )
+            }
+            present(activity, animated: true)
+        } catch {
+            presentBackupAlert(
+                title: L10n.t("backup.export"),
+                message: (error as? LocalBackupService.BackupError)?.errorDescription
+                    ?? error.localizedDescription
+            )
+        }
+    }
+
+    private func importLocalBackup() {
+        guard backupService != nil else { return }
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.json], asCopy: true)
+        picker.delegate = self
+        picker.allowsMultipleSelection = false
+        present(picker, animated: true)
+    }
+
+    private func confirmLocalBackupImport(_ backup: LocalBackupFile) {
+        let alert = UIAlertController(
+            title: L10n.t("backup.import"),
+            message: L10n.f(
+                "backup.import.confirm",
+                String(describing: backup.rules.count),
+                String(describing: backup.scenarios.count)
+            ),
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: L10n.t("common.cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(
+            title: L10n.t("backup.import.confirmAction"),
+            style: .default
+        ) { [weak self] _ in
+            self?.applyLocalBackup(backup)
+        })
+        present(alert, animated: true)
+    }
+
+    private func applyLocalBackup(_ backup: LocalBackupFile) {
+        guard let backupService else { return }
+        do {
+            let result = try backupService.apply(backup)
+            var lines = [L10n.f(
+                "backup.import.done",
+                String(describing: result.importedRules),
+                String(describing: result.importedScenarios)
+            )]
+            if result.skippedRules > 0 {
+                lines.append(L10n.f("backup.import.skipped", String(describing: result.skippedRules)))
+            }
+            presentBackupAlert(
+                title: L10n.t("backup.import"),
+                message: lines.joined(separator: "\n")
+            )
+        } catch {
+            presentBackupAlert(
+                title: L10n.t("backup.import"),
+                message: error.localizedDescription
+            )
+        }
+    }
+
+    private func presentBackupAlert(title: String, message: String) {
+        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: L10n.t("common.ok"), style: .default))
+        present(alert, animated: true)
+    }
+
     private func presentExportError(_ error: AccountExportError) {
         let alert = UIAlertController(
             title: L10n.t("device.detail.exportFailed"),
@@ -589,6 +679,7 @@ extension ProfileViewController: UITableViewDataSource {
         switch section {
         case .bluetooth: return 3
         case .localData: return 2
+        case .localBackup: return 2
         case .household: return 1
         case .sync: return 5 + (viewModel.needsRelogin ? 1 : 0)
         case .accountData: return 2
@@ -607,6 +698,7 @@ extension ProfileViewController: UITableViewDataSource {
         switch section {
         case .bluetooth: return L10n.t("profile.section.bluetooth")
         case .localData: return L10n.t("device.detail.sourceLocal")
+        case .localBackup: return L10n.t("profile.section.backup")
         case .household: return L10n.t("profile.section.household")
         case .sync: return L10n.t("profile.section.sync")
         case .accountData: return L10n.t("profile.section.account")
@@ -645,6 +737,8 @@ extension ProfileViewController: UITableViewDataSource {
             return viewModel.startupWarning ?? L10n.t("profile.footnote.consistency")
         case .localData:
             return nil
+        case .localBackup:
+            return L10n.t("profile.footnote.backup")
         case .household:
             return L10n.t("household.rooms.serverNote")
         }
@@ -676,6 +770,12 @@ extension ProfileViewController: UITableViewDataSource {
                 )
             }
             return makeActionCell(title: L10n.t("profile.clearScanLog"), color: AppTheme.Palette.promotion)
+
+        case .localBackup:
+            if indexPath.row == 0 {
+                return makeActionCell(title: L10n.t("backup.export"), color: AppTheme.Palette.accent)
+            }
+            return makeActionCell(title: L10n.t("backup.import"), color: AppTheme.Palette.accent)
 
         case .household:
             return makeValueCell(
@@ -850,6 +950,10 @@ extension ProfileViewController: UITableViewDelegate {
             openLogs()
         case .localData where indexPath.row == 1:
             confirmClearLogs()
+        case .localBackup where indexPath.row == 0:
+            exportLocalBackup()
+        case .localBackup where indexPath.row == 1:
+            importLocalBackup()
         case .household:
             openHousehold()
         case .sync where indexPath.row == 2:
@@ -886,6 +990,31 @@ extension ProfileViewController: UITableViewDelegate {
             openAbout()
         default:
             break
+        }
+    }
+}
+
+// MARK: - 本机备份导入
+
+extension ProfileViewController: UIDocumentPickerDelegate {
+    func documentPicker(
+        _ controller: UIDocumentPickerViewController,
+        didPickDocumentsAt urls: [URL]
+    ) {
+        guard let backupService, let url = urls.first else { return }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer {
+            if scoped { url.stopAccessingSecurityScopedResource() }
+        }
+        do {
+            let data = try Data(contentsOf: url)
+            confirmLocalBackupImport(try backupService.decodeForImport(data: data))
+        } catch {
+            presentBackupAlert(
+                title: L10n.t("backup.import"),
+                message: (error as? LocalBackupService.BackupError)?.errorDescription
+                    ?? error.localizedDescription
+            )
         }
     }
 }

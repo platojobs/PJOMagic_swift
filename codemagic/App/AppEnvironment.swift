@@ -38,6 +38,8 @@ final class AppEnvironment {
     let accountExportService: AccountExportService
     let accountDeletionService: AccountDeletionService
     let scenarioStore: ScenarioStore
+    /// 本机规则 / 仅本机场景的备份与恢复；不触碰设备、读数与服务端数据。
+    let localBackupService: LocalBackupService
     let scenarioExecutor: ScenarioExecutor
     /// 服务端场景：本地存储、同步、执行与定时调度。
     let sceneStore: SceneStore
@@ -284,6 +286,10 @@ final class AppEnvironment {
         }
 
         scenarioStore = ScenarioStore(database: resolved.database)
+        localBackupService = LocalBackupService(
+            ruleStore: ruleStore,
+            scenarioStore: scenarioStore
+        )
         let engine = syncEngine
         scenarioExecutor = ScenarioExecutor(
             dependencies: ScenarioExecutor.Dependencies(
