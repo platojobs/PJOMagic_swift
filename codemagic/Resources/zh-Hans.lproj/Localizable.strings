@@ -810,6 +810,7 @@
 "sync.degradedHint" = "同步已连续失败 %@ 次，部分数据可能不是最新；网络恢复后会自动重试，本地功能不受影响。";
 "sync.offlineNote" = "断网或后端不可用时同步会自动失败并保留待同步记录；恢复后前后台切换或后台任务会重试，本地功能不受影响。";
 "sync.pendingCount" = "%@ 条";
+"sync.pendingBreakdown" = "设备 %@ · 场景 %@ · 读数 %@";
 "sync.purgeReadings" = "本地读数清理：删除 %@ 条超过 7 天的记录";
 "sync.readPendingFailed" = "读取待上传数据失败：%@";
 "sync.reloginKeychainFailed" = "重新登录成功，但 token 写入 Keychain 失败：%@";

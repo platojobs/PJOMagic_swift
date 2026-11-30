@@ -718,7 +718,15 @@ extension ProfileViewController: UITableViewDataSource {
         case .bluetooth:
             return viewModel.permissionGuidance
         case .sync:
-            return "\(viewModel.syncStatusText)\n\(viewModel.syncDegradationText)"
+            var lines = [viewModel.syncStatusText]
+            if let breakdown = viewModel.pendingBreakdownText {
+                lines.append(breakdown)
+            }
+            let degradation = viewModel.syncDegradationText
+            if !degradation.isEmpty {
+                lines.append(degradation)
+            }
+            return lines.joined(separator: "\n")
         case .accountData:
             return L10n.t("profile.footnote.accountData")
         case .account:

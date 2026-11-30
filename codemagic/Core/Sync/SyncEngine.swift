@@ -26,7 +26,13 @@ final class SyncEngine {
     struct Status: Equatable {
         var userID: String?
         var lastSyncAt: Date?
-        var pendingCount: Int = 0
+        /// 待上传分解：设备 / 服务端场景 / 本地读数，便于「我的」页解释总数来源。
+        var pendingDeviceCount: Int = 0
+        var pendingSceneCount: Int = 0
+        var pendingReadingCount: Int = 0
+        var pendingCount: Int {
+            pendingDeviceCount + pendingSceneCount + pendingReadingCount
+        }
         var isSyncing: Bool = false
         var lastError: AppError?
         var lastConflictMessages: [String] = []
@@ -116,10 +122,12 @@ final class SyncEngine {
     // MARK: - Public
 
     func refreshStatus() {
-        let pending = (try? deviceStore.pendingCount()) ?? 0
         status.userID = metadataStore.userID ?? tokenStore.load()?.userID
         status.lastSyncAt = metadataStore.lastSyncAt
-        status.pendingCount = pending + (sceneSync?.pendingCount() ?? 0)
+        status.pendingDeviceCount = (try? deviceStore.pendingCount()) ?? 0
+        status.pendingSceneCount = sceneSync?.pendingCount() ?? 0
+        // 读数占本地待上传的大头：离线采集时若不统计，会错误显示「无待同步」。
+        status.pendingReadingCount = (try? readingsStore.pendingCount()) ?? 0
         status.isSyncing = isSyncing
         status.needsRelogin = metadataStore.reloginRequired
         status.sessionExpiresAt = metadataStore.sessionExpiresAt

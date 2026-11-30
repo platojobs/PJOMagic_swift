@@ -84,6 +84,8 @@ final class ProfileViewModel {
         authorization = bluetooth.currentAuthorization()
         bluetoothState = bluetooth.state
         logCount = (try? scanLogStore.count()) ?? 0
+        // 待上传分解依赖本地库实时计数，进入页面时先刷新一次，避免沿用上次缓存。
+        syncEngine.refreshStatus()
         syncStatus = syncEngine.status
         notifications.authorizationStatus { [weak self] status in
             guard let self else { return }
@@ -123,6 +125,17 @@ final class ProfileViewModel {
 
     var pendingUploadText: String {
         syncStatus.pendingCount == 0 ? L10n.t("sync.noPending") : L10n.f("sync.pendingCount", String(describing: syncStatus.pendingCount))
+    }
+
+    /// 待上传来源明细；无待上传时返回 nil，不占脚注空间。
+    var pendingBreakdownText: String? {
+        guard syncStatus.pendingCount > 0 else { return nil }
+        return L10n.f(
+            "sync.pendingBreakdown",
+            String(describing: syncStatus.pendingDeviceCount),
+            String(describing: syncStatus.pendingSceneCount),
+            String(describing: syncStatus.pendingReadingCount)
+        )
     }
 
     var accountText: String {

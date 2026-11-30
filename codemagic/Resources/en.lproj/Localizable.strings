@@ -810,6 +810,7 @@
 "sync.degradedHint" = "Sync has failed %@ times in a row; some data may be out of date. It retries automatically when the network recovers, and local features keep working.";
 "sync.offlineNote" = "When offline or when the backend is unavailable, sync fails automatically and pending records are kept. On recovery, foreground transitions or background tasks retry; local features are unaffected.";
 "sync.pendingCount" = "%@ items";
+"sync.pendingBreakdown" = "Devices %@ · Scenes %@ · Readings %@";
 "sync.purgeReadings" = "Local cleanup: deleted %@ readings older than 7 days";
 "sync.readPendingFailed" = "Failed to read pending upload data: %@";
 "sync.reloginKeychainFailed" = "Signed in again, but writing the token to Keychain failed: %@";

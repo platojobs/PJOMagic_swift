@@ -380,6 +380,33 @@ final class SyncEngineTests: XCTestCase {
         XCTAssertTrue(error.message.contains("登录已失效"), "401 文案：\(error.message)")
     }
 
+    // MARK: - 待上传分解
+
+    func testPendingCountIncludesLocalReadings() throws {
+        let device = makeSavedDevice(name: "离线设备")
+        try savedDeviceStore.upsert(device)
+        try readingsStore.insert(DeviceReading(
+            deviceID: device.id,
+            metric: .temperatureCelsius,
+            value: 21,
+            unit: "℃"
+        ))
+        try readingsStore.insert(DeviceReading(
+            deviceID: device.id,
+            metric: .relativeHumidity,
+            value: 55,
+            unit: "%"
+        ))
+
+        let engine = makeEngine()
+        engine.refreshStatus()
+
+        XCTAssertEqual(engine.status.pendingDeviceCount, 1)
+        XCTAssertEqual(engine.status.pendingSceneCount, 0)
+        XCTAssertEqual(engine.status.pendingReadingCount, 2, "离线采集的读数必须计入待上传")
+        XCTAssertEqual(engine.status.pendingCount, 3, "总数应等于设备 + 场景 + 读数")
+    }
+
     // MARK: - Push 幂等
 
     func testRetryAfterNetworkFailureReusesIdempotencyKeyAndClearsPending() throws {
