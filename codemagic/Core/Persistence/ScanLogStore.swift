@@ -22,7 +22,12 @@ final class ScanLogStore {
 
     /// 规则 / 场景告警记录：按时间倒序分页，供告警中心使用。
     /// `level` 为 nil 时返回全部级别；索引与 `countRuleAlerts` 一致，不触碰其他类别。
-    func fetchRuleAlerts(level: ScanLogLevel? = nil, limit: Int, offset: Int) throws -> [ScanLogEntry] {
+    func fetchRuleAlerts(
+        level: ScanLogLevel? = nil,
+        since: Date? = nil,
+        limit: Int,
+        offset: Int
+    ) throws -> [ScanLogEntry] {
         var sql = """
             SELECT * FROM scan_logs
             WHERE deleted_at IS NULL AND category = ?
@@ -31,6 +36,10 @@ final class ScanLogStore {
         if let level {
             sql += " AND level = ?"
             parameters.append(.text(level.rawValue))
+        }
+        if let since {
+            sql += " AND occurred_at >= ?"
+            parameters.append(.double(since.timeIntervalSince1970))
         }
         sql += " ORDER BY occurred_at DESC, id DESC LIMIT ? OFFSET ?;"
         parameters.append(.integer(Int64(limit)))

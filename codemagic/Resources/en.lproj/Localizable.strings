@@ -58,6 +58,7 @@
 "alerts.filter.all" = "All";
 "alerts.filter.alert" = "Alerts";
 "alerts.filter.info" = "Records";
+"alerts.filter.unread" = "Unread";
 "alerts.level.alert" = "Alert";
 "alerts.level.info" = "Record";
 "alerts.day.today" = "Today";
@@ -68,6 +69,8 @@
 "alerts.filterEmptyMessage" = "Switch to All to see other alert records.";
 "alerts.openRules" = "Open Smart";
 "alerts.showAll" = "Show all";
+"alerts.unread.emptyTitle" = "No unread alerts";
+"alerts.unread.emptyMessage" = "Alerts triggered after you mark all as read appear here.";
 "alerts.loadMore" = "Load more";
 "alerts.clear" = "Clear";
 "alerts.clearConfirmTitle" = "Clear alert history?";

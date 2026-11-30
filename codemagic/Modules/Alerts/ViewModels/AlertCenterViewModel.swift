@@ -9,11 +9,12 @@ final class AlertCenterViewModel {
         case all
         case alert
         case info
+        case unread
 
         var level: ScanLogLevel? {
             switch self {
             case .all: return nil
-            case .alert: return .warning
+            case .alert, .unread: return .warning
             case .info: return .info
             }
         }
@@ -23,6 +24,7 @@ final class AlertCenterViewModel {
             case .all: return L10n.t("alerts.filter.all")
             case .alert: return L10n.t("alerts.filter.alert")
             case .info: return L10n.t("alerts.filter.info")
+            case .unread: return L10n.t("alerts.filter.unread")
             }
         }
     }
@@ -80,12 +82,23 @@ final class AlertCenterViewModel {
     func reload() {
         isLoading = true
         do {
-            let page = try store.fetchRuleAlerts(level: filter.level, limit: pageSize + 1, offset: 0)
-            hasMore = page.count > pageSize
-            entries = Array(page.prefix(pageSize))
-            totalCount = try store.countRuleAlerts()
             readCutoff = resolveReadCutoff()
             unreadCount = try currentUnreadCount()
+            if filter == .unread, readCutoff == nil {
+                // 尚未建立已读基线（无设置存储或首次进入前）：没有可判定的未读。
+                entries = []
+                hasMore = false
+            } else {
+                let page = try store.fetchRuleAlerts(
+                    level: filter.level,
+                    since: filter == .unread ? readCutoff : nil,
+                    limit: pageSize + 1,
+                    offset: 0
+                )
+                hasMore = page.count > pageSize
+                entries = Array(page.prefix(pageSize))
+            }
+            totalCount = try store.countRuleAlerts()
             lastErrorMessage = nil
         } catch {
             entries = []
@@ -112,7 +125,12 @@ final class AlertCenterViewModel {
         settingsStore.alertsLastViewedAt = timestamp
         readCutoff = timestamp
         unreadCount = 0
-        onChange?()
+        if filter == .unread {
+            // 未读筛选下标记已读后应立刻清空列表，而不是留下已读行。
+            reload()
+        } else {
+            onChange?()
+        }
         onMarkedRead?()
     }
 
@@ -122,6 +140,7 @@ final class AlertCenterViewModel {
         do {
             let page = try store.fetchRuleAlerts(
                 level: filter.level,
+                since: filter == .unread ? readCutoff : nil,
                 limit: pageSize + 1,
                 offset: entries.count
             )

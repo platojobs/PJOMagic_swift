@@ -231,6 +231,66 @@ final class AlertCenterViewModelTests: XCTestCase {
         XCTAssertEqual(settingsStore.alertsLastViewedAt, fixedNow, "清空后应同步已读基线")
     }
 
+    func testUnreadFilterShowsOnlyWarningsAfterBaselineAndPaginates() throws {
+        settingsStore.alertsLastViewedAt = fixedNow.addingTimeInterval(-3600)
+        try append(level: .warning, message: "未读 1", at: fixedNow.addingTimeInterval(-60))
+        try append(level: .warning, message: "未读 2", at: fixedNow.addingTimeInterval(-120))
+        try append(level: .warning, message: "未读 3", at: fixedNow.addingTimeInterval(-180))
+        try append(level: .warning, message: "已读", at: fixedNow.addingTimeInterval(-7200))
+        try append(level: .info, message: "恢复记录", at: fixedNow.addingTimeInterval(-30))
+
+        let viewModel = AlertCenterViewModel(
+            store: store,
+            pageSize: 2,
+            now: { self.fixedNow },
+            settingsStore: settingsStore
+        )
+        viewModel.reload()
+        viewModel.updateFilter(.unread)
+
+        XCTAssertEqual(viewModel.entries.map(\.message), ["未读 1", "未读 2"])
+        XCTAssertTrue(viewModel.hasMore)
+        XCTAssertEqual(viewModel.unreadCount, 3)
+        XCTAssertTrue(viewModel.entries.allSatisfy { $0.level == .warning && viewModel.isUnread($0) })
+
+        viewModel.loadMore()
+        XCTAssertEqual(viewModel.entries.map(\.message), ["未读 1", "未读 2", "未读 3"])
+        XCTAssertFalse(viewModel.hasMore)
+        XCTAssertEqual(viewModel.totalCount, 5, "清空判断仍按全部告警")
+    }
+
+    func testUnreadFilterWithoutBaselineIsEmpty() throws {
+        try append(level: .warning, message: "告警", at: fixedNow.addingTimeInterval(-60))
+        let viewModel = AlertCenterViewModel(store: store, now: { self.fixedNow })
+
+        viewModel.reload()
+        viewModel.updateFilter(.unread)
+
+        XCTAssertTrue(viewModel.entries.isEmpty)
+        XCTAssertEqual(viewModel.unreadCount, 0)
+        XCTAssertTrue(viewModel.isFilteredEmpty)
+    }
+
+    func testMarkAllReadClearsUnreadFilterList() throws {
+        settingsStore.alertsLastViewedAt = fixedNow.addingTimeInterval(-3600)
+        try append(level: .warning, message: "未读", at: fixedNow.addingTimeInterval(-60))
+
+        let viewModel = AlertCenterViewModel(
+            store: store,
+            now: { self.fixedNow },
+            settingsStore: settingsStore
+        )
+        viewModel.reload()
+        viewModel.updateFilter(.unread)
+        XCTAssertEqual(viewModel.entries.count, 1)
+
+        viewModel.markAllRead()
+
+        XCTAssertTrue(viewModel.entries.isEmpty, "未读筛选下标记已读后列表应立即清空")
+        XCTAssertEqual(viewModel.unreadCount, 0)
+        XCTAssertEqual(settingsStore.alertsLastViewedAt, fixedNow)
+    }
+
     // MARK: - Helpers
 
     @discardableResult

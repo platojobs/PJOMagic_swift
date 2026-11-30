@@ -58,6 +58,7 @@
 "alerts.filter.all" = "全部";
 "alerts.filter.alert" = "告警";
 "alerts.filter.info" = "记录";
+"alerts.filter.unread" = "未读";
 "alerts.level.alert" = "告警";
 "alerts.level.info" = "记录";
 "alerts.day.today" = "今天";
@@ -68,6 +69,8 @@
 "alerts.filterEmptyMessage" = "切换到「全部」可查看其他告警记录。";
 "alerts.openRules" = "去智能页";
 "alerts.showAll" = "查看全部";
+"alerts.unread.emptyTitle" = "暂无未读告警";
+"alerts.unread.emptyMessage" = "标记已读之后触发的告警会出现在这里。";
 "alerts.loadMore" = "加载更多";
 "alerts.clear" = "清空";
 "alerts.clearConfirmTitle" = "清空告警记录？";

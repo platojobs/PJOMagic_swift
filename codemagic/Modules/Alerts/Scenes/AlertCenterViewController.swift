@@ -200,6 +200,17 @@ final class AlertCenterViewController: UIViewController {
             ) { [weak self] in
                 self?.viewModel.reload()
             }
+        } else if viewModel.filter == .unread {
+            emptyStateView.configure(
+                symbolName: SymbolName.alert,
+                title: L10n.t("alerts.unread.emptyTitle"),
+                message: L10n.t("alerts.unread.emptyMessage"),
+                actionTitle: L10n.t("alerts.showAll")
+            ) { [weak self] in
+                guard let self else { return }
+                self.filterControl.selectedSegmentIndex = AlertCenterViewModel.Filter.all.rawValue
+                self.viewModel.updateFilter(.all)
+            }
         } else if viewModel.isFilteredEmpty {
             emptyStateView.configure(
                 symbolName: SymbolName.alert,
