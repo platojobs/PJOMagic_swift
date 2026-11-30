@@ -15,10 +15,22 @@ final class SyncCoordinator {
     private var engine: SyncEngine?
     private var isRegistered = false
     private var constraintObservers: [NSObjectProtocol] = []
+    private var readingSyncObserver: NSObjectProtocol?
 
     private lazy var foregroundScheduler = ForegroundSyncScheduler(
         shouldRunPeriodic: { [weak self] in self?.canRunPeriodicForegroundSync ?? false },
         trigger: { [weak self] trigger in self?.handleForegroundTrigger(trigger) }
+    )
+
+    private lazy var readingSyncScheduler = ReadingSyncScheduler(
+        shouldSync: { [weak self] in
+            guard let self, let engine = self.engine else { return false }
+            return UIApplication.shared.applicationState == .active && engine.hasSession
+        },
+        sync: { [weak self] in
+            // 读数刚落库，跳过前台 120 秒节流；失败退避与并发闸门仍由引擎统一处理。
+            self?.engine?.syncIfNeeded(minimumInterval: 0)
+        }
     )
 
     private init() {}
@@ -27,6 +39,7 @@ final class SyncCoordinator {
         self.engine = engine
         registerBackgroundTask()
         observeForegroundConstraints()
+        observeReadingSaves()
     }
 
     /// 回到前台：立即补一次，并重启 15 分钟周期（受省电 / 后台刷新开关约束）。
@@ -35,8 +48,9 @@ final class SyncCoordinator {
     }
 
     func scheduleBackgroundSync() {
-        // 进入后台先停前台周期，避免留下无效定时器。
+        // 进入后台先停前台周期与待执行的读数同步，避免留下无效定时器。
         foregroundScheduler.backgroundDidEnter()
+        readingSyncScheduler.backgroundDidEnter()
         guard engine != nil else { return }
         let request = BGAppRefreshTaskRequest(identifier: Self.taskIdentifier)
         request.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
@@ -94,6 +108,7 @@ final class SyncCoordinator {
             queue: .main
         ) { [weak self] _ in
             self?.foregroundScheduler.backgroundDidEnter()
+            self?.readingSyncScheduler.backgroundDidEnter()
         })
         constraintObservers.append(center.addObserver(
             forName: UIApplication.didBecomeActiveNotification,
@@ -102,6 +117,18 @@ final class SyncCoordinator {
         ) { [weak self] _ in
             self?.foregroundScheduler.constraintsDidChange()
         })
+    }
+
+    /// 读数落库后尽快增量上传：首页今日读数 / 跨端最近记录不再等 15 分钟周期。
+    private func observeReadingSaves() {
+        guard readingSyncObserver == nil else { return }
+        readingSyncObserver = NotificationCenter.default.addObserver(
+            forName: .readingsDidSave,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.readingSyncScheduler.readingsDidSave()
+        }
     }
 
     private func registerBackgroundTask() {

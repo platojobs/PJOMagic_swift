@@ -386,6 +386,47 @@ final class ReadingsIngestorTests: XCTestCase {
         XCTAssertEqual(try readingsStore.count(deviceID: device.id), 1)
     }
 
+    func testSavedReadingPostsSyncNotificationOnlyAfterRealWrite() throws {
+        let ingestor = makeIngestor()
+        var notifications = 0
+        let observer = NotificationCenter.default.addObserver(
+            forName: .readingsDidSave,
+            object: nil,
+            queue: nil
+        ) { _ in notifications += 1 }
+        defer { NotificationCenter.default.removeObserver(observer) }
+
+        _ = ingestor.ingest(
+            BluetoothReadingSample(
+                peripheralID: device.peripheralID,
+                characteristic: .heartRate,
+                data: Data([0x00, 80]),
+                receivedAt: Date(timeIntervalSince1970: 500)
+            )
+        )
+        XCTAssertEqual(notifications, 1, "真实落库后广播一次")
+
+        _ = ingestor.ingest(
+            BluetoothReadingSample(
+                peripheralID: device.peripheralID,
+                characteristic: .temperature,
+                data: Data([0xFF]),
+                receivedAt: Date(timeIntervalSince1970: 501)
+            )
+        )
+        XCTAssertEqual(notifications, 1, "解析失败未落库，不触发同步")
+
+        _ = ingestor.ingest(
+            BluetoothReadingSample(
+                peripheralID: UUID(),
+                characteristic: .battery,
+                data: Data([50]),
+                receivedAt: Date(timeIntervalSince1970: 502)
+            )
+        )
+        XCTAssertEqual(notifications, 1, "未保存设备不落库，不触发同步")
+    }
+
     func testParseFailureIsLoggedAndNothingIsStored() throws {
         let ingestor = makeIngestor()
         _ = ingestor.ingest(

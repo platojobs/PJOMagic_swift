@@ -1,5 +1,10 @@
 import Foundation
 
+extension Notification.Name {
+    /// 读数成功落库（同一次 BLE 回调可能合并多条）；同步协调据此尽快上传，而不是等 15 分钟周期。
+    static let readingsDidSave = Notification.Name("com.codemagic.readingsDidSave")
+}
+
 /// 把 BLE notify 原始数据解析并落到 `readings` 表，然后交给本地规则引擎判定读数阈值。
 ///
 /// 失败处理：解析失败只写本地日志（分类「读数」），不落库、不弹窗、不崩溃；
@@ -81,6 +86,8 @@ final class ReadingsIngestor {
             onSaved?(device.id)
             evaluateReadingRules(device: device, readings: saved)
             sceneEngine?.evaluateReadings(saved, device: device)
+            // 规则 / 场景判定完成后再通知同步，确保同一批读数只触发一次上传。
+            NotificationCenter.default.post(name: .readingsDidSave, object: self)
         }
         return saved
     }

@@ -96,3 +96,92 @@ final class ForegroundSyncScheduler {
         timer.cancel()
     }
 }
+
+/// 一次性延时任务：生产环境用主线程 `DispatchWorkItem`，单测注入假实现，避免真等。
+protocol OneShotScheduling: AnyObject {
+    func schedule(after interval: TimeInterval, _ action: @escaping () -> Void)
+    func cancel()
+}
+
+final class DispatchOneShotScheduler: OneShotScheduling {
+    private var workItem: DispatchWorkItem?
+
+    func schedule(after interval: TimeInterval, _ action: @escaping () -> Void) {
+        cancel()
+        let item = DispatchWorkItem(block: action)
+        workItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + interval, execute: item)
+    }
+
+    func cancel() {
+        workItem?.cancel()
+        workItem = nil
+    }
+
+    deinit {
+        cancel()
+    }
+}
+
+/// 读数落库后的增量同步调度。
+///
+/// - 首次落库后等 5 秒再同步，期间连续到达的读数合并成一次，避免 notify 风暴时逐条请求；
+/// - 60 秒内最多触发一次，高频心率等指标不会把同步打成连续轮询；
+/// - 只在 App active 且已有登录会话时触发，退后台立即取消待执行任务；
+/// - 真正上传复用 `SyncEngine.syncIfNeeded(minimumInterval: 0)`，并发闸门与失败退避仍由引擎统一处理。
+final class ReadingSyncScheduler {
+    static let debounceInterval: TimeInterval = 5
+    static let minimumInterval: TimeInterval = 60
+
+    private let debounce: TimeInterval
+    private let minimum: TimeInterval
+    private let scheduler: OneShotScheduling
+    private let now: () -> Date
+    private let shouldSync: () -> Bool
+    private let sync: () -> Void
+
+    private(set) var isPending = false
+    private var lastSyncAttemptAt: Date?
+
+    init(
+        debounce: TimeInterval = ReadingSyncScheduler.debounceInterval,
+        minimumInterval: TimeInterval = ReadingSyncScheduler.minimumInterval,
+        scheduler: OneShotScheduling = DispatchOneShotScheduler(),
+        now: @escaping () -> Date = Date.init,
+        shouldSync: @escaping () -> Bool,
+        sync: @escaping () -> Void
+    ) {
+        self.debounce = debounce
+        self.minimum = minimumInterval
+        self.scheduler = scheduler
+        self.now = now
+        self.shouldSync = shouldSync
+        self.sync = sync
+    }
+
+    func readingsDidSave() {
+        guard !isPending else { return }
+        guard shouldSync() else { return }
+        if let lastSyncAttemptAt,
+           now().timeIntervalSince(lastSyncAttemptAt) < minimum {
+            return
+        }
+        isPending = true
+        scheduler.schedule(after: debounce) { [weak self] in
+            self?.fire()
+        }
+    }
+
+    /// 退后台：取消尚未执行的同步，避免无谓唤醒；回前台后由既有 `resume` 同步补上。
+    func backgroundDidEnter() {
+        scheduler.cancel()
+        isPending = false
+    }
+
+    private func fire() {
+        isPending = false
+        guard shouldSync() else { return }
+        lastSyncAttemptAt = now()
+        sync()
+    }
+}
