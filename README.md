@@ -13,14 +13,14 @@
 
 | 项 | 结果 |
 | --- | --- |
-| 版本 | **v0.31.25**（`MARKETING_VERSION 0.31.25`，`CURRENT_PROJECT_VERSION 66`，tag `v0.31.25`） |
-| 本版主题 | 补本机数据备份闭环：规则与仅本机场景导出为带版本号的 JSON，恢复按 id 合并、备份优先并保留本机独有条目；不触碰设备 / 读数 / 服务端场景，未知规则枚举跳过并计数，空数据明确提示暂无可备份内容 |
+| 版本 | **v0.31.28**（`MARKETING_VERSION 0.31.28`，`CURRENT_PROJECT_VERSION 69`；本地已实现，尚未提交 / 打 tag） |
+| 本版主题 | 对齐 Android v0.32.26 标准 GATT 指标：湿度 `0x2A6F`、气压 `0x2A6D`、体重 `0x2A9D`、体脂 `0x2A9B`、BMI `0x2A9C` 走真实订阅 / 主动读取链路落库同步；目录不再把体重等标为「当前版本不支持」，市场能力分类同步补齐；黄金字节与越界 / 截断用例锁定 |
 | 五模块 | 首页 / 智能 / 产品 / 市场 / 我的；设备管理并入首页，规则与场景集中在「智能」 |
-| 核心能力 | BLE 扫描 / 连接 / 四特征读数采集、服务端类型目录、1h–30d 图表、家庭与房间、跨家庭设备迁移、解散家庭、设备基线同步、前台 15 分钟周期同步、本机规则 / 场景备份与合并恢复、ownerUserId 归属与共享只读、真实解绑与同步、推送注册、中英双语与动态字体 |
-| 单元测试 | **578 个用例，0 失败**（Xcode 27.2 / iPhone 17 模拟器，`** TEST SUCCEEDED **`；新增本机备份导出过滤软删除、JSON 往返、按 id 合并保留本机条目、格式 / 版本校验、未知规则枚举跳过、缺失设备绑定保留用例） |
-| e2e | **493 通过 / 0 跳过 / 0 失败**（本地与 CI 均为 `PJGoIoT` v0.30.0，fixture；覆盖旧成员定向归属快照、新家庭归属、`updatedAt` / `serverSeq` 推进与 seq 严格单调，即前台周期拉取所走的同一条增量入口） |
+| 核心能力 | BLE 扫描 / 连接 / 多特征读数采集、服务端类型目录、1h–30d 图表、家庭与房间、跨家庭设备迁移、解散家庭、设备基线同步、前台 15 分钟周期同步、本机规则 / 场景备份与合并恢复、ownerUserId 归属与共享只读、真实解绑与同步、推送注册、标准 GATT 指标（湿度 / 气压 / 体重 / 体脂 / BMI）、中英双语与动态字体 |
+| 单元测试 | **593 个用例，0 失败**（Xcode 27.2 / iPhone 18 Pro 模拟器，`** TEST SUCCEEDED **`；新增湿度 / 气压 / 体重（公制与英制）/ 体脂 / BMI 黄金字节、越界与截断丢弃、特征 UUID 识别与能力分类用例） |
+| e2e | **493 通过 / 0 跳过 / 0 失败**（沿用 v0.31.27 结果；本版只改本机 BLE 解析与目录展示，未触网，本地无 PJGoIoT / Postgres 故未重跑；上一轮为本地与 CI `PJGoIoT` v0.30.0，fixture；覆盖旧成员定向归属快照、新家庭归属、`updatedAt` / `serverSeq` 推进与 seq 严格单调，即前台周期拉取所走的同一条增量入口） |
 | 模拟器构建 | `** BUILD SUCCEEDED **` |
-| CI | [main run 46351952578](https://github.com/platojobs/codemagic/actions/runs/46351952578) / [tag run 46351961112](https://github.com/platojobs/codemagic/actions/runs/46351961112)，均 success；CI e2e 实际后端 v0.30.0 |
+| CI | 本版尚未推送，运行链接待推送后回填 |
 | 真机 / 签名 | **未验证**：无真机、无 Apple 开发者账号；BLE、后台任务、APNs 需真机自测 |
 | 上架 | **未上架**：材料已备，无 App Store Connect 上传与审核记录 |
 
@@ -33,7 +33,7 @@
 | 页面 | iPhone | 大字号 / 特殊态 |
 | --- | --- | --- |
 | 首页 | [home.png](docs/screenshots/home.png) · [底部](docs/screenshots/home-bottom.png) · [200%](docs/screenshots/home-200.png) | [AX](docs/screenshots/home-ax.png) · [AX 底部](docs/screenshots/home-ax-bottom.png) · [待解绑](docs/screenshots/device-unbind-pending.png) · [移入家庭](docs/screenshots/move-household.png) · [共享只读](docs/screenshots/shared-readonly.png) |
-| 产品 | [products.png](docs/screenshots/products.png) | [详情](docs/screenshots/product-detail.png) |
+| 产品 | [products.png](docs/screenshots/products.png) · [标准 GATT 指标](docs/screenshots/products-standard-metrics.png)（离线缓存） | [详情](docs/screenshots/product-detail.png) |
 | 市场 | [market.png](docs/screenshots/market.png) | — |
 | 我的 | [profile.png](docs/screenshots/profile.png) | [账号与数据](docs/screenshots/account-data.png) · [会话](docs/screenshots/sessions.png) |
 | 智能 | [scenes.png](docs/screenshots/scenes.png) | [AX](docs/screenshots/scenes-ax.png) · [场景详情](docs/screenshots/scene-detail.png) · [场景编辑](docs/screenshots/scene-editor.png) · [规则编辑](docs/screenshots/rule-editor.png) |
@@ -123,11 +123,11 @@ e2e 默认端口 8080，被占用回退 18080，也可 `E2E_PORT=18080`；后端
 
 ## 已知限制与真机验收
 
-- 真机 BLE：授权三态、扫描、12s 连接超时、断开规则、四特征 notify 帧格式、后台 / 锁屏回调。
+- 真机 BLE：授权三态、扫描、12s 连接超时、断开规则、九类特征 notify / read 帧格式、后台 / 锁屏回调。
 - 真机后台：`BGAppRefreshTask` 调度、通知权限与点击跳转、APNs 注册与真实推送。
 - 真机 + 真实后端：Keychain token、断网补传、410 全量重同步、503 退避、家庭 / 场景多人协作。
 - Release 签名与 App Store 上架未验证（无开发者账号 / 证书）。
-- 已实现 GATT 服务发现与四特征 notify 订阅；**未实现特征写入 / OTA**。
+- 已实现 GATT 服务发现、九类特征订阅（心率 / 电量 / 温度 / 湿度 / 气压 / 体重 / 体脂 / BMI / Nordic UART）与可读特征主动读取；**未实现实况 GATT 拓扑浏览、特征写入 / OTA**（Android v0.32.27–28 已支持）。
 
 完整手工清单见 [docs/acceptance.md](docs/acceptance.md)。
 
@@ -159,4 +159,4 @@ e2e 默认端口 8080，被占用回退 18080，也可 `E2E_PORT=18080`；后端
 | [docs/app-privacy.md](docs/app-privacy.md) | `PrivacyInfo.xcprivacy` 与代码位置逐项对照，含必需理由 API |
 | [codemagic/Resources/PrivacyInfo.xcprivacy](codemagic/Resources/PrivacyInfo.xcprivacy) | 实际打包进 App 的隐私清单 |
 
-当前版本 `v0.31.25`（build 66），未上传 App Store Connect、无审核记录。
+当前版本 `v0.31.28`（build 69），未上传 App Store Connect、无审核记录。

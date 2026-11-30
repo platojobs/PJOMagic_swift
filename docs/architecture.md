@@ -22,7 +22,7 @@ codemagic/
 │   ├── Models/     # 领域模型（Codable，宽松解析）
 │   ├── Networking/ # APIConfiguration / HTTPClient / 各 APIClient / AppError
 │   ├── Persistence/# SQLiteDatabase 与各 Store
-│   ├── Readings/   # ReadingParser（四特征独立解析）+ ReadingsIngestor
+│   ├── Readings/   # ReadingParser（九类特征独立解析）+ ReadingsIngestor
 │   ├── Sync/       # SyncEngine、KeychainTokenStore、SyncMetadataStore
 │   ├── Account/    # 删除令牌、异步导出
 │   ├── Bluetooth/  # CoreBluetoothService（扫描 / 连接 / 授权 / notify）

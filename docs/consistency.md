@@ -22,6 +22,7 @@
 - **我的**：系统权限状态 + 扫描日志 + 同步状态。
 - **设备详情**：云端 `GET /my/devices/ios/{externalId}` 优先，失败降级本地缓存；读数来自本地采集与云端汇总。
 - 跨平台设备（`platform = android`）标注「来自 Android，本机不可连接」，不进入本机连接流程。
+- 读数采集：连接后订阅心率 `0x2A37`、电量 `0x2A19`、温度 `0x2A6E`、湿度 `0x2A6F`、气压 `0x2A6D`、体重 `0x2A9D`、体脂 `0x2A9B`、BMI `0x2A9C` 与 Nordic UART TX；notify / indicate 直接订阅，可读特征（含只读 BMI）主动读取一次；解析口径与 Android 黄金表逐字节一致，非法值静默丢弃。
 
 ## 3. 网络契约
 
