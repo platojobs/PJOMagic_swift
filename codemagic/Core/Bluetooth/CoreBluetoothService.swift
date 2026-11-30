@@ -29,6 +29,15 @@ protocol BluetoothServicing: AnyObject {
         characteristicUUID: String,
         completion: @escaping (Result<Data, GattReadError>) -> Void
     )
+    /// 写入任意可写特征；有 WRITE 属性时等回调，否则用无响应写。
+    /// 返回 false 表示本地拒绝（未连接 / 不可写 / 长度非法），不会发起任何 BLE 操作。
+    @discardableResult
+    func writeCharacteristic(
+        peripheralID: UUID,
+        characteristicUUID: String,
+        data: Data,
+        completion: @escaping (Result<Int, GattWriteError>) -> Void
+    ) -> Bool
     /// 当前已连接外设数量，用于「我的」页展示后台采集状态。
     var connectedPeripheralCount: Int { get }
     /// 指定外设是否已连接；场景执行前用于判断「重复连接 / 未连接」。
@@ -80,8 +89,25 @@ final class CoreBluetoothService: NSObject, BluetoothServicing {
     private var gattServicesByID: [CBUUID: GattServiceInfo] = [:]
     private var gattServiceOrder: [CBUUID] = []
     private var gattCharacteristics: [String: CBCharacteristic] = [:]
-    /// 手动读取请求按归一化特征 UUID 匹配回调，同一特征只保留一个在途请求。
-    private var gattReadCompletions: [String: (Result<Data, GattReadError>) -> Void] = [:]
+    /// 手动读取 / 写入共用一条串行队列：同一时刻只允许一个 GATT 操作在途。
+    private struct GattReadOperation {
+        let key: String
+        let characteristic: CBCharacteristic
+        let completion: (Result<Data, GattReadError>) -> Void
+    }
+
+    private struct GattWriteOperation {
+        let key: String
+        let characteristic: CBCharacteristic
+        let data: Data
+        let withResponse: Bool
+        let completion: (Result<Int, GattWriteError>) -> Void
+    }
+
+    private var gattReadQueue: [GattReadOperation] = []
+    private var gattWriteQueue: [GattWriteOperation] = []
+    private var gattReadInFlight: GattReadOperation?
+    private var gattWriteInFlight: GattWriteOperation?
 
     // MARK: - Init
 
@@ -270,26 +296,108 @@ final class CoreBluetoothService: NSObject, BluetoothServicing {
             completion(.failure(.notReadable))
             return
         }
-        if let pending = gattReadCompletions.removeValue(forKey: key) {
-            pending(.failure(.superseded))
-        }
-        gattReadCompletions[key] = completion
+        gattReadQueue.append(
+            GattReadOperation(key: key, characteristic: characteristic, completion: completion)
+        )
         peripheral.delegate = self
-        peripheral.readValue(for: characteristic)
+        startNextGattOperation()
+    }
+
+    func writeCharacteristic(
+        peripheralID: UUID,
+        characteristicUUID: String,
+        data: Data,
+        completion: @escaping (Result<Int, GattWriteError>) -> Void
+    ) -> Bool {
+        guard !data.isEmpty, data.count <= GattTopology.maxWriteBytes else {
+            return false
+        }
+        guard let peripheral = peripheral(for: peripheralID), peripheral.state == .connected else {
+            return false
+        }
+        let key = GattTopology.normalize(uuid: characteristicUUID)
+        guard let characteristic = characteristic(for: key, on: peripheral) else {
+            return false
+        }
+        guard characteristic.properties.contains(.write)
+            || characteristic.properties.contains(.writeWithoutResponse)
+        else {
+            return false
+        }
+        gattWriteQueue.append(
+            GattWriteOperation(
+                key: key,
+                characteristic: characteristic,
+                data: data,
+                withResponse: characteristic.properties.contains(.write),
+                completion: completion
+            )
+        )
+        peripheral.delegate = self
+        startNextGattOperation()
+        return true
     }
 
     // MARK: - Private
 
-    /// 清空实况拓扑并让在途读取立即失败，避免断开后回调悬挂。
+    /// 清空实况拓扑并让在途读取 / 写入立即失败，避免断开后回调悬挂。
     private func resetGattState() {
         gattServicesByID.removeAll()
         gattServiceOrder.removeAll()
         gattCharacteristics.removeAll()
-        let pending = gattReadCompletions
-        gattReadCompletions.removeAll()
-        for completion in pending.values {
-            completion(.failure(.notConnected))
+        let reads = gattReadQueue
+        let writes = gattWriteQueue
+        let inFlightRead = gattReadInFlight
+        let inFlightWrite = gattWriteInFlight
+        gattReadQueue.removeAll()
+        gattWriteQueue.removeAll()
+        gattReadInFlight = nil
+        gattWriteInFlight = nil
+        for operation in reads {
+            operation.completion(.failure(.notConnected))
         }
+        inFlightRead?.completion(.failure(.notConnected))
+        for operation in writes {
+            operation.completion(.failure(.notConnected))
+        }
+        inFlightWrite?.completion(.failure(.notConnected))
+    }
+
+    /// 串行执行：用户写入优先于读取，同一时刻只发起一个 GATT 操作。
+    private func startNextGattOperation() {
+        guard gattReadInFlight == nil, gattWriteInFlight == nil else { return }
+        guard let peripheral = gattPeripheral(), peripheral.state == .connected else {
+            resetGattState()
+            return
+        }
+        if !gattWriteQueue.isEmpty {
+            let operation = gattWriteQueue.removeFirst()
+            gattWriteInFlight = operation
+            if operation.withResponse {
+                peripheral.writeValue(operation.data, for: operation.characteristic, type: .withResponse)
+                return
+            }
+            guard peripheral.canSendWriteWithoutResponse else {
+                // 等系统 `peripheralIsReady` 再发，期间不让读取插队。
+                gattWriteInFlight = nil
+                gattWriteQueue.insert(operation, at: 0)
+                return
+            }
+            peripheral.writeValue(operation.data, for: operation.characteristic, type: .withoutResponse)
+            gattWriteInFlight = nil
+            operation.completion(.success(operation.data.count))
+            startNextGattOperation()
+            return
+        }
+        guard !gattReadQueue.isEmpty else { return }
+        let operation = gattReadQueue.removeFirst()
+        gattReadInFlight = operation
+        peripheral.readValue(for: operation.characteristic)
+    }
+
+    private func gattPeripheral() -> CBPeripheral? {
+        guard let readingPeripheralID else { return nil }
+        return peripheral(for: readingPeripheralID)
     }
 
     private func emitGattTopology(for peripheralID: UUID) {
@@ -539,15 +647,17 @@ extension CoreBluetoothService: CBPeripheralDelegate {
         error: Error?
     ) {
         let key = GattTopology.normalize(uuid: characteristic.uuid.uuidString)
-        if let completion = gattReadCompletions.removeValue(forKey: key) {
+        if let operation = gattReadInFlight, operation.key == key {
+            gattReadInFlight = nil
             if let error {
-                completion(.failure(.failed(
+                operation.completion(.failure(.failed(
                     status: (error as NSError).code,
                     message: error.localizedDescription
                 )))
             } else {
-                completion(.success(characteristic.value ?? Data()))
+                operation.completion(.success(characteristic.value ?? Data()))
             }
+            startNextGattOperation()
         }
         guard error == nil,
               let data = characteristic.value,
@@ -560,5 +670,28 @@ extension CoreBluetoothService: CBPeripheralDelegate {
             receivedAt: Date()
         )
         readingHandler?(sample)
+    }
+
+    func peripheral(
+        _ peripheral: CBPeripheral,
+        didWriteValueFor characteristic: CBCharacteristic,
+        error: Error?
+    ) {
+        let key = GattTopology.normalize(uuid: characteristic.uuid.uuidString)
+        guard let operation = gattWriteInFlight, operation.key == key else { return }
+        gattWriteInFlight = nil
+        if let error {
+            operation.completion(.failure(.failed(
+                status: (error as NSError).code,
+                message: error.localizedDescription
+            )))
+        } else {
+            operation.completion(.success(operation.data.count))
+        }
+        startNextGattOperation()
+    }
+
+    func peripheralIsReady(toSendWriteWithoutResponse peripheral: CBPeripheral) {
+        startNextGattOperation()
     }
 }

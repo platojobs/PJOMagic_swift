@@ -52,6 +52,11 @@ final class FakeBluetoothService: BluetoothServicing {
     var gattReadResult: Result<Data, GattReadError> = .failure(.notConnected)
     var defersGattReads = false
     private var pendingGattReads: [(UUID, String, (Result<Data, GattReadError>) -> Void)] = []
+    /// 实况 GATT 写入请求记录与预设结果；`false` 表示本地拒绝且不产生回调。
+    private(set) var gattWriteRequests: [(peripheralID: UUID, characteristicUUID: String, data: Data)] = []
+    var gattWriteResult: Result<Int, GattWriteError> = .failure(.notConnected)
+    var defersGattWrites = false
+    private var pendingGattWrites: [(UUID, String, (Result<Int, GattWriteError>) -> Void)] = []
 
     init(state: BluetoothState = .poweredOn, authorization: BluetoothAuthorization = .allowed) {
         self.state = state
@@ -105,6 +110,24 @@ final class FakeBluetoothService: BluetoothServicing {
             return
         }
         pendingGattReads.append((peripheralID, characteristicUUID, completion))
+    }
+
+    @discardableResult
+    func writeCharacteristic(
+        peripheralID: UUID,
+        characteristicUUID: String,
+        data: Data,
+        completion: @escaping (Result<Int, GattWriteError>) -> Void
+    ) -> Bool {
+        guard !data.isEmpty, data.count <= GattTopology.maxWriteBytes else { return false }
+        guard isConnected(peripheralID: peripheralID) else { return false }
+        gattWriteRequests.append((peripheralID, characteristicUUID, data))
+        guard defersGattWrites else {
+            completion(gattWriteResult)
+            return true
+        }
+        pendingGattWrites.append((peripheralID, characteristicUUID, completion))
+        return true
     }
 
     var connectedPeripheralCount: Int {
@@ -179,6 +202,15 @@ final class FakeBluetoothService: BluetoothServicing {
         pendingGattReads.removeAll()
         for (_, _, completion) in pending {
             completion(gattReadResult)
+        }
+    }
+
+    /// 释放挂起的 GATT 写入，用于验证断开后才返回的回调不会写回结果。
+    func completePendingGattWrites() {
+        let pending = pendingGattWrites
+        pendingGattWrites.removeAll()
+        for (_, _, completion) in pending {
+            completion(gattWriteResult)
         }
     }
 }

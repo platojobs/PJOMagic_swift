@@ -82,6 +82,45 @@ final class GattTopologyTests: XCTestCase {
         XCTAssertEqual(unknown.propertyText, "—")
     }
 
+    func testWritableFlagsFollowWriteProperties() {
+        let withResponse = GattTopology.service(
+            serviceUUID: "180d",
+            characteristics: [(uuid: "2a39", properties: 0x08)]
+        ).characteristics[0]
+        XCTAssertTrue(withResponse.writable)
+        XCTAssertTrue(withResponse.writableWithResponse)
+
+        let withoutResponse = GattTopology.service(
+            serviceUUID: "180d",
+            characteristics: [(uuid: "2a39", properties: 0x04)]
+        ).characteristics[0]
+        XCTAssertTrue(withoutResponse.writable)
+        XCTAssertFalse(withoutResponse.writableWithResponse)
+
+        let notifyOnly = GattTopology.service(
+            serviceUUID: "180d",
+            characteristics: [(uuid: "2a37", properties: 0x10)]
+        ).characteristics[0]
+        XCTAssertFalse(notifyOnly.writable)
+    }
+
+    func testParseHexAcceptsSpacesCommasAndPrefixes() {
+        XCTAssertEqual(GattTopology.parseHex("0A FF"), Data([0x0A, 0xFF]))
+        XCTAssertEqual(GattTopology.parseHex("0aff"), Data([0x0A, 0xFF]))
+        XCTAssertEqual(GattTopology.parseHex("0x0A, 0x0F"), Data([0x0A, 0x0F]))
+    }
+
+    func testParseHexRejectsEmptyOddInvalidAndOversizedInput() {
+        XCTAssertNil(GattTopology.parseHex(""))
+        XCTAssertNil(GattTopology.parseHex("   "))
+        XCTAssertNil(GattTopology.parseHex("A"))
+        XCTAssertNil(GattTopology.parseHex("0A 0"))
+        XCTAssertNil(GattTopology.parseHex("GG"))
+        XCTAssertNil(
+            GattTopology.parseHex(String(repeating: "AA", count: GattTopology.maxWriteBytes + 1))
+        )
+    }
+
     func testDisplayUUIDAddsShortCodeOnlyForStandardUUIDs() {
         XCTAssertEqual(
             GattTopology.displayUUID(deviceInfo.uppercased()),
@@ -216,5 +255,69 @@ final class GattLiveSessionTests: XCTestCase {
 
     func testNoReadYetHasNoDisplay() {
         XCTAssertNil(GattLiveSession.readDisplay(nil))
+    }
+
+    func testSuccessfulWriteKeepsByteCount() {
+        let session = GattLiveSession()
+        session.onServicesDiscovered(deviceID: "AA:BB", services: [heartRate])
+        let now = Date(timeIntervalSince1970: 7)
+
+        session.onWrite(uuid: "2A39", byteCount: 2, status: GattStatus.success, at: now)
+
+        guard let result = session.snapshot.writes["2a39"] else {
+            return XCTFail("应保留写入结果")
+        }
+        XCTAssertTrue(result.success)
+        XCTAssertEqual(result.byteCount, 2)
+        XCTAssertEqual(GattLiveSession.writeDisplay(result), .value(byteCount: 2, updatedAt: now))
+    }
+
+    func testFailedWriteOverwritesPreviousSuccessAndDropsByteCount() {
+        let session = GattLiveSession()
+        session.onWrite(
+            uuid: "2a39",
+            byteCount: 2,
+            status: GattStatus.success,
+            at: Date(timeIntervalSince1970: 1)
+        )
+
+        session.onWrite(
+            uuid: "2a39",
+            byteCount: 2,
+            status: 133,
+            at: Date(timeIntervalSince1970: 2)
+        )
+
+        guard let result = session.snapshot.writes["2a39"] else {
+            return XCTFail("应保留失败记录")
+        }
+        XCTAssertFalse(result.success)
+        XCTAssertEqual(result.status, 133)
+        XCTAssertEqual(result.byteCount, 0)
+        XCTAssertEqual(GattLiveSession.writeDisplay(result), .failed(status: 133))
+        XCTAssertNil(GattLiveSession.writeDisplay(nil))
+    }
+
+    func testSwitchAndDisconnectClearWriteResults() {
+        let session = GattLiveSession()
+        session.onServicesDiscovered(deviceID: "AA:BB", services: [heartRate])
+        session.onWrite(
+            uuid: "2a39",
+            byteCount: 1,
+            status: GattStatus.success,
+            at: Date(timeIntervalSince1970: 1)
+        )
+
+        session.onServicesDiscovered(deviceID: "CC:DD", services: [battery])
+        XCTAssertTrue(session.snapshot.writes.isEmpty)
+
+        session.onWrite(
+            uuid: "2a19",
+            byteCount: 1,
+            status: GattStatus.success,
+            at: Date(timeIntervalSince1970: 2)
+        )
+        session.onDisconnected()
+        XCTAssertEqual(session.snapshot, .empty)
     }
 }

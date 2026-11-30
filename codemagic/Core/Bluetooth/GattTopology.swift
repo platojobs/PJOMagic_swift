@@ -44,6 +44,13 @@ struct GattCharacteristicInfo: Hashable {
 
     var readable: Bool { properties.contains(.read) }
 
+    /// 两种写属性都算可写；是否等响应由 [writableWithResponse] 决定。
+    var writable: Bool {
+        properties.contains(.write) || properties.contains(.writeWithoutResponse)
+    }
+
+    var writableWithResponse: Bool { properties.contains(.write) }
+
     var propertyText: String {
         let labels = properties.ordered.map(\.title).filter { !$0.isEmpty }
         return labels.isEmpty ? "—" : labels.joined(separator: " / ")
@@ -73,6 +80,21 @@ enum GattReadDisplay: Equatable {
     case failed(status: Int)
 }
 
+/// 一次 GATT 特征写入的结果；失败只保留状态码，不保留写入内容。
+struct GattWriteResult: Equatable {
+    let status: Int
+    let byteCount: Int
+    let updatedAt: Date
+
+    var success: Bool { status == GattStatus.success }
+}
+
+/// 写入结果的展示语义；失败永远不会被当成一次成功写入。
+enum GattWriteDisplay: Equatable {
+    case value(byteCount: Int, updatedAt: Date)
+    case failed(status: Int)
+}
+
 /// 实况服务区块的三种展示态：未连接、已连接但服务为空、可展示服务列表。
 enum GattServicesState: Equatable {
     case disconnected
@@ -99,6 +121,25 @@ enum GattReadError: Error, Equatable {
         case .notReadable: return -2
         case .notFound: return -3
         case .superseded: return -4
+        case .failed(let status, _): return status
+        }
+    }
+}
+
+/// 写入被拒绝或底层失败的原因；[statusCode] 用于界面展示与断言。
+enum GattWriteError: Error, Equatable {
+    case notConnected
+    case notWritable
+    case notFound
+    case invalidLength
+    case failed(status: Int, message: String)
+
+    var statusCode: Int {
+        switch self {
+        case .notConnected: return -1
+        case .notWritable: return -2
+        case .notFound: return -3
+        case .invalidLength: return -4
         case .failed(let status, _): return status
         }
     }
@@ -222,6 +263,36 @@ enum GattTopology {
         data.map { String(format: "%02X", Int($0)) }.joined(separator: " ")
     }
 
+    /// 单次 GATT 写入上限；超过 MTU 协商范围的值直接拒绝，不做截断。
+    static let maxWriteBytes = 512
+
+    /// 解析用户输入的十六进制写入内容：
+    /// - 允许空格 / 逗号分隔与 `0x` 前缀，如 `0A FF`、`0aff`、`0x0A,0x0F`；
+    /// - 空串、奇数长度、非法字符、超过 [maxWriteBytes] 一律返回 nil。
+    static func parseHex(_ input: String) -> Data? {
+        let tokens = input
+            .split(whereSeparator: { $0.isWhitespace || $0 == "," })
+        guard !tokens.isEmpty else { return nil }
+
+        var bytes: [UInt8] = []
+        for token in tokens {
+            var digits = String(token)
+            if digits.lowercased().hasPrefix("0x") {
+                digits.removeFirst(2)
+            }
+            guard !digits.isEmpty, digits.count % 2 == 0 else { return nil }
+            var index = digits.startIndex
+            while index < digits.endIndex {
+                let next = digits.index(index, offsetBy: 2)
+                guard let value = UInt8(digits[index..<next], radix: 16) else { return nil }
+                bytes.append(value)
+                if bytes.count > maxWriteBytes { return nil }
+                index = next
+            }
+        }
+        return Data(bytes)
+    }
+
     /// 展示用 UUID：标准 UUID 追加短码，自定义 UUID 只显示完整值（小写，与归一化一致）。
     static func displayUUID(_ uuid: String) -> String {
         let normalized = normalize(uuid: uuid)
@@ -245,6 +316,7 @@ final class GattLiveSession {
         var deviceID: String?
         var services: [GattServiceInfo] = []
         var reads: [String: GattCharacteristicValue] = [:]
+        var writes: [String: GattWriteResult] = [:]
 
         static let empty = Snapshot()
     }
@@ -271,6 +343,15 @@ final class GattLiveSession {
         snapshot.reads[GattTopology.normalize(uuid: uuid)] = entry
     }
 
+    func onWrite(uuid: String, byteCount: Int, status: Int, at: Date) {
+        let entry = GattWriteResult(
+            status: status,
+            byteCount: status == GattStatus.success ? byteCount : 0,
+            updatedAt: at
+        )
+        snapshot.writes[GattTopology.normalize(uuid: uuid)] = entry
+    }
+
     func onDisconnected() {
         snapshot = .empty
     }
@@ -285,6 +366,13 @@ final class GattLiveSession {
         guard let value else { return nil }
         return value.success
             ? .value(hex: value.hex, size: value.size, updatedAt: value.updatedAt)
+            : .failed(status: value.status)
+    }
+
+    static func writeDisplay(_ value: GattWriteResult?) -> GattWriteDisplay? {
+        guard let value else { return nil }
+        return value.success
+            ? .value(byteCount: value.byteCount, updatedAt: value.updatedAt)
             : .failed(status: value.status)
     }
 }
