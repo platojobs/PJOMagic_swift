@@ -173,6 +173,14 @@
 "device.detail.gatt.readUnavailable" = "该特征不可读或设备已断开";
 "device.detail.gatt.value" = "值：%@（%@ 字节）· %@";
 "device.detail.gatt.readFailed" = "读取失败（状态 %@）";
+"device.detail.gatt.write" = "写入";
+"device.detail.gatt.writeTitle" = "写入特征";
+"device.detail.gatt.writeMessage" = "%@\n%@\n\n直接写入会立即改变设备状态，请确认十六进制内容。";
+"device.detail.gatt.writeHint" = "十六进制，如 0A FF";
+"device.detail.gatt.writeInvalid" = "请输入 1–512 字节的十六进制";
+"device.detail.gatt.writeUnavailable" = "该特征不可写或设备已断开";
+"device.detail.gatt.writeOk" = "写入成功：%@ 字节 · %@";
+"device.detail.gatt.writeFailed" = "写入失败（状态 %@）";
 "device.detail.group" = "分组";
 "device.detail.mark" = "标记";
 "device.detail.notMarked" = "未标记";

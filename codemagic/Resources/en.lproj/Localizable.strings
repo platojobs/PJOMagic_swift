@@ -173,6 +173,14 @@
 "device.detail.gatt.readUnavailable" = "This characteristic is not readable or the device is disconnected";
 "device.detail.gatt.value" = "Value: %@ (%@ bytes) · %@";
 "device.detail.gatt.readFailed" = "Read failed (status %@)";
+"device.detail.gatt.write" = "Write";
+"device.detail.gatt.writeTitle" = "Write characteristic";
+"device.detail.gatt.writeMessage" = "%@\n%@\n\nWriting takes effect immediately and changes device state. Confirm the hex bytes.";
+"device.detail.gatt.writeHint" = "Hex bytes, e.g. 0A FF";
+"device.detail.gatt.writeInvalid" = "Enter 1–512 bytes of hexadecimal";
+"device.detail.gatt.writeUnavailable" = "This characteristic is not writable or the device is disconnected";
+"device.detail.gatt.writeOk" = "Write succeeded: %@ bytes · %@";
+"device.detail.gatt.writeFailed" = "Write failed (status %@)";
 "device.detail.group" = "Group";
 "device.detail.mark" = "Mark";
 "device.detail.notMarked" = "Not marked";

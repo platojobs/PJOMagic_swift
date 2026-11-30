@@ -757,6 +757,54 @@ final class DeviceDetailViewModel {
         return true
     }
 
+    func gattWriteDisplay(for characteristic: GattCharacteristicInfo) -> GattWriteDisplay? {
+        GattLiveSession.writeDisplay(
+            gattSnapshot.writes[GattTopology.normalize(uuid: characteristic.uuid)]
+        )
+    }
+
+    /// 写入原始字节；返回 false 表示本地拒绝，不会发起 BLE 操作。
+    @discardableResult
+    func writeCharacteristic(_ characteristic: GattCharacteristicInfo, payload: Data) -> Bool {
+        guard characteristic.writable,
+              !payload.isEmpty,
+              payload.count <= GattTopology.maxWriteBytes,
+              DeviceLinkStatus.isConnected(device, bluetooth: bluetooth)
+        else {
+            notice = L10n.t("device.detail.gatt.writeUnavailable")
+            return false
+        }
+        let generation = gattGeneration
+        let queued = bluetooth.writeCharacteristic(
+            peripheralID: device.peripheralID,
+            characteristicUUID: characteristic.uuid,
+            data: payload
+        ) { [weak self] result in
+            guard let self, self.gattGeneration == generation else { return }
+            switch result {
+            case .success(let byteCount):
+                self.liveSession.onWrite(
+                    uuid: characteristic.uuid,
+                    byteCount: byteCount,
+                    status: GattStatus.success,
+                    at: self.now()
+                )
+            case .failure(let error):
+                self.liveSession.onWrite(
+                    uuid: characteristic.uuid,
+                    byteCount: 0,
+                    status: error.statusCode,
+                    at: self.now()
+                )
+            }
+            self.applyGattSnapshot()
+        }
+        if !queued {
+            notice = L10n.t("device.detail.gatt.writeUnavailable")
+        }
+        return queued
+    }
+
     private func applyGattSnapshot() {
         gattSnapshot = liveSession.snapshot
         onChange?()

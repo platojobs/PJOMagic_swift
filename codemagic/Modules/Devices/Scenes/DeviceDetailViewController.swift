@@ -17,7 +17,7 @@ final class DeviceDetailViewController: UIViewController {
         case mark
         case export
         case signal(reading: DeviceDetailViewModel.SignalReading)
-        case gattRead(GattCharacteristicInfo)
+        case gattCharacteristic(GattCharacteristicInfo)
         case emptyState
     }
 
@@ -381,7 +381,9 @@ final class DeviceDetailViewController: UIViewController {
                                 ? L10n.t("device.detail.gatt.unknownCharacteristic")
                                 : characteristic.name,
                             value: gattValueText(for: characteristic),
-                            kind: characteristic.readable ? .gattRead(characteristic) : .value
+                            kind: characteristic.readable || characteristic.writable
+                                ? .gattCharacteristic(characteristic)
+                                : .value
                         )
                     )
                 }
@@ -410,7 +412,76 @@ final class DeviceDetailViewController: UIViewController {
         case nil:
             break
         }
+
+        switch viewModel.gattWriteDisplay(for: characteristic) {
+        case .value(let byteCount, let updatedAt):
+            lines.append(
+                L10n.f(
+                    "device.detail.gatt.writeOk",
+                    String(byteCount),
+                    AppDateFormat.relative(updatedAt)
+                )
+            )
+        case .failed(let status):
+            lines.append(L10n.f("device.detail.gatt.writeFailed", String(status)))
+        case nil:
+            break
+        }
         return lines.joined(separator: "\n")
+    }
+
+    private func makeGattActionButton(title: String, action: @escaping () -> Void) -> UIButton {
+        let button = UIButton(type: .system)
+        button.setTitle(title, for: .normal)
+        button.titleLabel?.font = AppText.caption.font(weight: .medium)
+        button.addAction(UIAction { _ in action() }, for: .touchUpInside)
+        return button
+    }
+
+    /// 写入前必须由用户确认字节内容；非法输入不触发任何 BLE 操作。
+    private func presentWritePrompt(for characteristic: GattCharacteristicInfo) {
+        let name = characteristic.name.isEmpty
+            ? L10n.t("device.detail.gatt.unknownCharacteristic")
+            : characteristic.name
+        let alert = UIAlertController(
+            title: L10n.t("device.detail.gatt.writeTitle"),
+            message: L10n.f(
+                "device.detail.gatt.writeMessage",
+                name,
+                GattTopology.displayUUID(characteristic.uuid)
+            ),
+            preferredStyle: .alert
+        )
+        alert.addTextField { field in
+            field.placeholder = L10n.t("device.detail.gatt.writeHint")
+            field.autocapitalizationType = .allCharacters
+            field.autocorrectionType = .no
+        }
+        alert.addAction(UIAlertAction(title: L10n.t("common.cancel"), style: .cancel))
+        alert.addAction(
+            UIAlertAction(title: L10n.t("device.detail.gatt.write"), style: .default) {
+                [weak self, weak alert] _ in
+                guard let self else { return }
+                let text = alert?.textFields?.first?.text ?? ""
+                guard let payload = GattTopology.parseHex(text) else {
+                    ToastView.show(
+                        L10n.t("device.detail.gatt.writeInvalid"),
+                        kind: .failure,
+                        in: self
+                    )
+                    return
+                }
+                guard self.viewModel.writeCharacteristic(characteristic, payload: payload) else {
+                    ToastView.show(
+                        L10n.t("device.detail.gatt.writeUnavailable"),
+                        kind: .failure,
+                        in: self
+                    )
+                    return
+                }
+            }
+        )
+        present(alert, animated: true)
     }
 
     private func formatted(_ value: Double?, unit: String) -> String {
@@ -555,18 +626,27 @@ extension DeviceDetailViewController: UITableViewDataSource {
             cell.configure(reading: reading)
             return cell
 
-        case .gattRead(let characteristic):
+        case .gattCharacteristic(let characteristic):
             let cell = makeDetailCell(row: row, secondaryText: row.value)
             cell.selectionStyle = .none
-            let button = UIButton(type: .system)
-            button.setTitle(L10n.t("device.detail.gatt.read"), for: .normal)
-            button.addAction(
-                UIAction { [weak self] _ in
-                    self?.viewModel.readCharacteristic(characteristic)
-                },
-                for: .touchUpInside
-            )
-            cell.accessoryView = button
+            let stack = UIStackView()
+            stack.axis = .horizontal
+            stack.spacing = 8
+            if characteristic.readable {
+                stack.addArrangedSubview(
+                    makeGattActionButton(title: L10n.t("device.detail.gatt.read")) { [weak self] in
+                        self?.viewModel.readCharacteristic(characteristic)
+                    }
+                )
+            }
+            if characteristic.writable {
+                stack.addArrangedSubview(
+                    makeGattActionButton(title: L10n.t("device.detail.gatt.write")) { [weak self] in
+                        self?.presentWritePrompt(for: characteristic)
+                    }
+                )
+            }
+            cell.accessoryView = stack
             return cell
 
         case .emptyState:
@@ -610,8 +690,10 @@ extension DeviceDetailViewController: UITableViewDelegate {
         case .export:
             guard let metric = viewModel.readings.selectedMetric else { return }
             startExport(range: viewModel.readings.selectedRange, metric: metric)
-        case .gattRead(let characteristic):
-            viewModel.readCharacteristic(characteristic)
+        case .gattCharacteristic(let characteristic):
+            if characteristic.readable {
+                viewModel.readCharacteristic(characteristic)
+            }
         default:
             break
         }

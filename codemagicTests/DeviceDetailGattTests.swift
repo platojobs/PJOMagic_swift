@@ -51,6 +51,17 @@ final class DeviceDetailGattTests: XCTestCase {
         batteryService.characteristics[0]
     }
 
+    private var writableService: GattServiceInfo {
+        GattTopology.service(
+            serviceUUID: "180d",
+            characteristics: [(uuid: "2a39", properties: 0x08)]
+        )
+    }
+
+    private var writableCharacteristic: GattCharacteristicInfo {
+        writableService.characteristics[0]
+    }
+
     func testReadRejectedWhenNotConnected() throws {
         let device = makeSavedDevice()
         let viewModel = try makeViewModel(device: device)
@@ -151,6 +162,103 @@ final class DeviceDetailGattTests: XCTestCase {
         bluetooth.completePendingGattReads()
 
         XCTAssertTrue(viewModel.gattSnapshot.reads.isEmpty, "断开后才返回的读取结果不得写回")
+    }
+
+    func testWriteRejectedWhenNotConnected() throws {
+        let device = makeSavedDevice()
+        let viewModel = try makeViewModel(device: device)
+        viewModel.start()
+        bluetooth.disconnect(peripheralID: device.peripheralID)
+
+        XCTAssertFalse(viewModel.writeCharacteristic(writableCharacteristic, payload: Data([0x01])))
+        XCTAssertTrue(bluetooth.gattWriteRequests.isEmpty)
+        XCTAssertEqual(viewModel.notice, L10n.t("device.detail.gatt.writeUnavailable"))
+    }
+
+    func testWriteRejectedForReadOnlyCharacteristic() throws {
+        let device = makeSavedDevice()
+        let viewModel = try makeViewModel(device: device)
+        viewModel.start()
+        bluetooth.markConnected(device.peripheralID)
+        bluetooth.emitConnection(.connected(peripheralID: device.peripheralID))
+
+        XCTAssertFalse(viewModel.writeCharacteristic(batteryCharacteristic, payload: Data([0x01])))
+        XCTAssertTrue(bluetooth.gattWriteRequests.isEmpty)
+    }
+
+    func testWriteRejectedForOversizedPayload() throws {
+        let device = makeSavedDevice()
+        let viewModel = try makeViewModel(device: device)
+        viewModel.start()
+        bluetooth.markConnected(device.peripheralID)
+        bluetooth.emitConnection(.connected(peripheralID: device.peripheralID))
+        bluetooth.emitGattTopology(device.peripheralID, services: [writableService])
+
+        let oversized = Data(repeating: 0x00, count: GattTopology.maxWriteBytes + 1)
+        XCTAssertFalse(viewModel.writeCharacteristic(writableCharacteristic, payload: oversized))
+        XCTAssertTrue(bluetooth.gattWriteRequests.isEmpty)
+    }
+
+    func testSuccessfulWriteUpdatesDisplay() throws {
+        let device = makeSavedDevice()
+        let viewModel = try makeViewModel(device: device)
+        viewModel.start()
+        bluetooth.markConnected(device.peripheralID)
+        bluetooth.emitConnection(.connected(peripheralID: device.peripheralID))
+        bluetooth.emitGattTopology(device.peripheralID, services: [writableService])
+
+        bluetooth.gattWriteResult = .success(2)
+        let payload = Data([0x0A, 0xFF])
+        XCTAssertTrue(viewModel.writeCharacteristic(writableCharacteristic, payload: payload))
+
+        XCTAssertEqual(bluetooth.gattWriteRequests.count, 1)
+        XCTAssertEqual(bluetooth.gattWriteRequests[0].peripheralID, device.peripheralID)
+        XCTAssertEqual(bluetooth.gattWriteRequests[0].characteristicUUID, "2a39")
+        XCTAssertEqual(bluetooth.gattWriteRequests[0].data, payload)
+        XCTAssertEqual(
+            viewModel.gattWriteDisplay(for: writableCharacteristic),
+            .value(byteCount: 2, updatedAt: fixedNow)
+        )
+    }
+
+    func testFailedWriteShowsStatusAndDropsByteCount() throws {
+        let device = makeSavedDevice()
+        let viewModel = try makeViewModel(device: device)
+        viewModel.start()
+        bluetooth.markConnected(device.peripheralID)
+        bluetooth.emitConnection(.connected(peripheralID: device.peripheralID))
+        bluetooth.emitGattTopology(device.peripheralID, services: [writableService])
+
+        bluetooth.gattWriteResult = .failure(.failed(status: 133, message: "GATT_ERROR"))
+        XCTAssertTrue(
+            viewModel.writeCharacteristic(writableCharacteristic, payload: Data([0x0A]))
+        )
+
+        XCTAssertEqual(
+            viewModel.gattWriteDisplay(for: writableCharacteristic),
+            .failed(status: 133)
+        )
+        XCTAssertEqual(viewModel.gattSnapshot.writes["2a39"]?.byteCount, 0)
+    }
+
+    func testLateWriteAfterDisconnectIsDropped() throws {
+        let device = makeSavedDevice()
+        let viewModel = try makeViewModel(device: device)
+        viewModel.start()
+        bluetooth.markConnected(device.peripheralID)
+        bluetooth.emitConnection(.connected(peripheralID: device.peripheralID))
+        bluetooth.emitGattTopology(device.peripheralID, services: [writableService])
+
+        bluetooth.defersGattWrites = true
+        bluetooth.gattWriteResult = .success(1)
+        XCTAssertTrue(
+            viewModel.writeCharacteristic(writableCharacteristic, payload: Data([0x0A]))
+        )
+
+        bluetooth.emitConnection(.disconnected(peripheralID: device.peripheralID, errorMessage: nil))
+        bluetooth.completePendingGattWrites()
+
+        XCTAssertTrue(viewModel.gattSnapshot.writes.isEmpty, "断开后才返回的写入结果不得写回")
     }
 
     func testTeardownClearsTopologyAndTopologyHandler() throws {
