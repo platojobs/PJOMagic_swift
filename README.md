@@ -20,7 +20,7 @@
 | 单元测试 | **578 个用例，0 失败**（Xcode 27.2 / iPhone 17 模拟器，`** TEST SUCCEEDED **`；新增本机备份导出过滤软删除、JSON 往返、按 id 合并保留本机条目、格式 / 版本校验、未知规则枚举跳过、缺失设备绑定保留用例） |
 | e2e | **493 通过 / 0 跳过 / 0 失败**（本地与 CI 均为 `PJGoIoT` v0.30.0，fixture；覆盖旧成员定向归属快照、新家庭归属、`updatedAt` / `serverSeq` 推进与 seq 严格单调，即前台周期拉取所走的同一条增量入口） |
 | 模拟器构建 | `** BUILD SUCCEEDED **` |
-| CI | [main run 46242963434](https://github.com/platojobs/codemagic/actions/runs/46242963434) / [tag run 46242976765](https://github.com/platojobs/codemagic/actions/runs/46242976765)，均 success；CI e2e 实际后端 v0.30.0 |
+| CI | [main run 46351952578](https://github.com/platojobs/codemagic/actions/runs/46351952578) / [tag run 46351961112](https://github.com/platojobs/codemagic/actions/runs/46351961112)，均 success；CI e2e 实际后端 v0.30.0 |
 | 真机 / 签名 | **未验证**：无真机、无 Apple 开发者账号；BLE、后台任务、APNs 需真机自测 |
 | 上架 | **未上架**：材料已备，无 App Store Connect 上传与审核记录 |
 
