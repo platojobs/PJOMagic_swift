@@ -326,7 +326,7 @@ final class ReadingsStoreTests: XCTestCase {
         defer { migrated.close() }
 
         let version = try migrated.query("PRAGMA user_version;").first?.integer("user_version")
-        XCTAssertEqual(version, 19, "迁移后版本为 19")
+        XCTAssertEqual(version, 20, "迁移后版本为 20")
 
         let store = ReadingsStore(database: migrated)
         let reading = DeviceReading(
@@ -513,6 +513,13 @@ final class ReadingsIngestorTests: XCTestCase {
         XCTAssertTrue(alerts[0].message.contains(device.displayName))
         XCTAssertEqual(alerts[0].occurredAt, Date(timeIntervalSince1970: 501))
         XCTAssertEqual(try readingsStore.count(deviceID: device.id), 2, "读数照常落库")
+
+        let ruleStore = DeviceRuleStore(database: testDatabase.database)
+        XCTAssertEqual(
+            try ruleStore.fetchAll().first?.lastTriggeredAt,
+            Date(timeIntervalSince1970: 501),
+            "真实触发后写回最近触发时间"
+        )
     }
 
     func testReadingRuleRecoveryLogsInfoOnlyAfterTrigger() throws {

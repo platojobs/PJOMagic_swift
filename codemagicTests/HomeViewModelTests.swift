@@ -199,6 +199,10 @@ final class HomeViewModelTests: XCTestCase {
         emit(-85, offset: 0)
         XCTAssertEqual(viewModel.lastRuleEvent?.ruleName, "弱信号")
         XCTAssertEqual(try scanLogStore.fetchRecent().count, 1)
+        XCTAssertNotNil(
+            try ruleStore.fetchAll().first?.lastTriggeredAt,
+            "扫描触发的规则也要写回最近触发时间"
+        )
 
         emit(-60, offset: 1)
         XCTAssertEqual(try scanLogStore.fetchRecent().count, 2, "恢复也写一条扫描日志")

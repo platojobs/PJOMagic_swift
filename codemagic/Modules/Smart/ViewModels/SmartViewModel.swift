@@ -78,6 +78,11 @@ final class SmartViewModel {
         return Self.relativeFormatter.localizedString(for: date, relativeTo: now)
     }
 
+    /// 本地规则最近一次真实触发时间；从未触发时返回 nil。
+    func lastTriggerText(for rule: DeviceRule) -> String? {
+        Self.lastRunText(at: rule.lastTriggeredAt)
+    }
+
     var deviceOptionsForRule: [(id: UUID?, name: String)] {
         [(nil, L10n.t("smart.allDevices"))] + savedDevices.map { ($0.id, $0.displayName) }
     }

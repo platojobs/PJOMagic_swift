@@ -617,6 +617,7 @@
 "room.title" = "Room";
 "room.unassigned" = "Unassigned";
 "rule.cell.editHint" = "Double-tap to edit the rule";
+"rule.cell.lastTriggered" = "Last triggered %@";
 "rule.cell.toggle" = "Enable rule %@";
 "rule.description.consecutive" = "%@; alerts after %@ consecutive readings";
 "rule.description.disconnect" = "Recorded when the device disappears from scan results";

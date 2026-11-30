@@ -332,6 +332,9 @@ final class HomeViewModel {
         lastRuleEvent = event
         for event in events {
             recordLog(category: .rule, level: .warning, message: event.message)
+            if event.kind == .triggered {
+                try? ruleStore.markTriggered(id: event.ruleID, at: event.occurredAt)
+            }
         }
         // 扫描日志之外再发本地通知；通知开关 / 节流 / 授权都由协调器统一处理。
         ruleAlertCoordinator?.handle(events)

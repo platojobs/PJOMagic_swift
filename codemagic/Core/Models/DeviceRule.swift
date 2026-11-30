@@ -74,6 +74,8 @@ struct DeviceRule: Identifiable, Equatable {
     var isEnabled: Bool
     let createdAt: Date
     var updatedAt: Date
+    /// 最近一次真实触发时间；仅本地观测字段，不参与编辑 / push。
+    var lastTriggeredAt: Date?
     var deletedAt: Date?
     var syncState: SyncState
 
@@ -90,6 +92,7 @@ struct DeviceRule: Identifiable, Equatable {
         isEnabled: Bool = true,
         createdAt: Date = Date(),
         updatedAt: Date = Date(),
+        lastTriggeredAt: Date? = nil,
         deletedAt: Date? = nil,
         syncState: SyncState = .pending
     ) {
@@ -106,6 +109,7 @@ struct DeviceRule: Identifiable, Equatable {
         self.isEnabled = isEnabled
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+        self.lastTriggeredAt = lastTriggeredAt
         self.deletedAt = deletedAt
         self.syncState = syncState
     }

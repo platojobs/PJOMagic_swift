@@ -6,6 +6,7 @@ final class RuleCell: UITableViewCell {
 
     private let nameLabel = AppTheme.makeLabel(style: .body, color: AppTheme.Palette.primaryText)
     private let descriptionLabel = AppTheme.makeLabel(style: .caption1, color: AppTheme.Palette.secondaryText)
+    private let lastTriggerLabel = AppTheme.makeLabel(style: .caption2, color: AppTheme.Palette.tertiaryText)
     private let textStack = UIStackView()
     private let container = UIView()
     private let toggle = UISwitch()
@@ -24,10 +25,22 @@ final class RuleCell: UITableViewCell {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func configure(rule: DeviceRule, targetName: String, onToggle: @escaping () -> Void) {
+    func configure(
+        rule: DeviceRule,
+        targetName: String,
+        lastTriggerText: String? = nil,
+        onToggle: @escaping () -> Void
+    ) {
         self.onToggle = onToggle
         nameLabel.text = rule.name
         descriptionLabel.text = "\(rule.triggerDescription) · \(targetName)"
+        if let lastTriggerText {
+            lastTriggerLabel.text = L10n.f("rule.cell.lastTriggered", lastTriggerText)
+            lastTriggerLabel.isHidden = false
+        } else {
+            lastTriggerLabel.text = nil
+            lastTriggerLabel.isHidden = true
+        }
         toggle.isOn = rule.isEnabled
         toggle.accessibilityLabel = L10n.f("rule.cell.toggle", String(describing: rule.name))
         nameLabel.accessibilityHint = L10n.t("rule.cell.editHint")
@@ -43,6 +56,7 @@ final class RuleCell: UITableViewCell {
         textStack.translatesAutoresizingMaskIntoConstraints = false
         textStack.addArrangedSubview(nameLabel)
         textStack.addArrangedSubview(descriptionLabel)
+        textStack.addArrangedSubview(lastTriggerLabel)
 
         toggle.translatesAutoresizingMaskIntoConstraints = false
         toggle.addTarget(self, action: #selector(handleToggle), for: .valueChanged)

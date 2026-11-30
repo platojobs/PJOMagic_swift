@@ -436,6 +436,7 @@ final class RuleEditorViewController: UIViewController {
             isEnabled: editingRule?.isEnabled ?? true,
             createdAt: editingRule?.createdAt ?? Date(),
             updatedAt: Date(),
+            lastTriggeredAt: editingRule?.lastTriggeredAt,
             deletedAt: editingRule?.deletedAt,
             syncState: .pending
         )

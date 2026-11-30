@@ -111,6 +111,9 @@ final class ReadingsIngestor {
                     message: event.message
                 )
             )
+            if event.kind == .triggered {
+                try? ruleStore.markTriggered(id: event.ruleID, at: event.occurredAt)
+            }
         }
         ruleAlertCoordinator?.handle(events, now: now())
     }

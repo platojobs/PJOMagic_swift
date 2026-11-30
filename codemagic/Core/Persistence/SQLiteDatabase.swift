@@ -189,6 +189,9 @@ final class SQLiteDatabase {
         if version < 19 {
             try migrateToVersion19()
         }
+        if version < 20 {
+            try migrateToVersion20()
+        }
     }
 
     /// v1：五张业务表，均含 `id / updated_at / deleted_at / sync_state`。
@@ -798,6 +801,18 @@ final class SQLiteDatabase {
             script += "ALTER TABLE saved_devices ADD COLUMN is_owned INTEGER NOT NULL DEFAULT 1;\n"
         }
         script += "PRAGMA user_version = 19;"
+        try executeScript(script)
+    }
+
+    /// v20：本地规则最近触发时间。只用于「智能 → 规则」展示，不参与编辑与 push。
+    private func migrateToVersion20() throws {
+        let columns = Set(try performQuery("PRAGMA table_info(rules);", [])
+            .compactMap { $0.text("name") })
+        var script = ""
+        if !columns.isEmpty, !columns.contains("last_triggered_at") {
+            script += "ALTER TABLE rules ADD COLUMN last_triggered_at REAL;\n"
+        }
+        script += "PRAGMA user_version = 20;"
         try executeScript(script)
     }
 

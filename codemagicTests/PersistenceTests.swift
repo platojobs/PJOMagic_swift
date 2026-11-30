@@ -137,6 +137,30 @@ final class PersistenceTests: XCTestCase {
         XCTAssertEqual(loaded.trigger, .disconnect)
     }
 
+    /// 最近触发是观测数据：编辑规则（未携带该字段）不得清空，也不参与 push。
+    func testRuleStoreKeepsLastTriggeredAtWhenEdited() throws {
+        let store = DeviceRuleStore(database: testDatabase.database)
+        var rule = DeviceRule(name: "高温", trigger: .readingThreshold, metric: .temperatureCelsius)
+        try store.upsert(rule)
+        let triggeredAt = Date(timeIntervalSince1970: 3_000)
+        try store.markTriggered(id: rule.id, at: triggeredAt)
+        XCTAssertEqual(try store.fetchAll().first?.lastTriggeredAt, triggeredAt)
+
+        rule.name = "高温（改名）"
+        rule.lastTriggeredAt = nil
+        try store.upsert(rule)
+        XCTAssertEqual(
+            try store.fetchAll().first?.lastTriggeredAt,
+            triggeredAt,
+            "编辑未携带最近触发时间时保留原值"
+        )
+        XCTAssertEqual(
+            try store.fetchAll().first?.syncState,
+            .pending,
+            "最近触发不得产生额外同步状态"
+        )
+    }
+
     func testReadingThresholdRuleRoundTripsAllFields() throws {
         let store = DeviceRuleStore(database: testDatabase.database)
         let rule = DeviceRule(
@@ -229,7 +253,7 @@ final class PersistenceTests: XCTestCase {
         )
         XCTAssertEqual(events.count, 1)
         XCTAssertTrue(events[0].message.contains("-80 dBm"))
-        XCTAssertEqual(try migrated.query("PRAGMA user_version;").first?.integer("user_version"),  19)
+        XCTAssertEqual(try migrated.query("PRAGMA user_version;").first?.integer("user_version"),  20)
     }
 
     func testRecentDevicesSortedByLastSeen() throws {
@@ -309,7 +333,7 @@ final class PersistenceTests: XCTestCase {
         XCTAssertEqual(loaded.syncKey, "android:\(externalID)")
 
         let version = try testDatabase.database.query("PRAGMA user_version;").first?.integer("user_version")
-        XCTAssertEqual(version,  19)
+        XCTAssertEqual(version,  20)
     }
 
     func testDeviceTypeColumnRoundTrip() throws {
@@ -379,7 +403,7 @@ final class PersistenceTests: XCTestCase {
         XCTAssertEqual(device.groupPatch, .absent)
 
         let version = try migrated.query("PRAGMA user_version;").first?.integer("user_version")
-        XCTAssertEqual(version,  19)
+        XCTAssertEqual(version,  20)
     }
 
     func testAdvertisedNameAndPatchStatesRoundTrip() throws {

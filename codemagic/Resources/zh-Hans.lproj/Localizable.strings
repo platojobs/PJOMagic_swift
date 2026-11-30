@@ -617,6 +617,7 @@
 "room.title" = "房间";
 "room.unassigned" = "未分配";
 "rule.cell.editHint" = "轻点编辑规则";
+"rule.cell.lastTriggered" = "最近触发 %@";
 "rule.cell.toggle" = "启用规则 %@";
 "rule.description.consecutive" = "%@，连续 %@ 条读数时告警";
 "rule.description.disconnect" = "设备从扫描结果中消失时记录";

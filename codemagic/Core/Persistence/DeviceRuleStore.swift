@@ -18,10 +18,25 @@ final class DeviceRuleStore {
     func upsert(_ rule: DeviceRule) throws {
         try database.execute(
             """
-            INSERT OR REPLACE INTO rules
+            INSERT INTO rules
             (id, name, trigger, threshold, metric, comparison, reading_threshold, consecutive,
-             device_id, is_enabled, created_at, updated_at, deleted_at, sync_state)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+             device_id, is_enabled, created_at, updated_at, last_triggered_at, deleted_at, sync_state)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                name = excluded.name,
+                trigger = excluded.trigger,
+                threshold = excluded.threshold,
+                metric = excluded.metric,
+                comparison = excluded.comparison,
+                reading_threshold = excluded.reading_threshold,
+                consecutive = excluded.consecutive,
+                device_id = excluded.device_id,
+                is_enabled = excluded.is_enabled,
+                created_at = excluded.created_at,
+                updated_at = excluded.updated_at,
+                last_triggered_at = COALESCE(excluded.last_triggered_at, rules.last_triggered_at),
+                deleted_at = excluded.deleted_at,
+                sync_state = excluded.sync_state;
             """,
             [
                 .text(rule.id.uuidString),
@@ -36,9 +51,18 @@ final class DeviceRuleStore {
                 .integer(rule.isEnabled ? 1 : 0),
                 .double(rule.createdAt.timeIntervalSince1970),
                 .double(rule.updatedAt.timeIntervalSince1970),
+                rule.lastTriggeredAt.map { .double($0.timeIntervalSince1970) } ?? .null,
                 rule.deletedAt.map { .double($0.timeIntervalSince1970) } ?? .null,
                 .text(rule.syncState.rawValue),
             ]
+        )
+    }
+
+    /// 记录规则真实触发时间；不推进 updated_at / sync_state，避免把观测数据当成编辑。
+    func markTriggered(id: UUID, at date: Date = Date()) throws {
+        try database.execute(
+            "UPDATE rules SET last_triggered_at = ? WHERE id = ?;",
+            [.double(date.timeIntervalSince1970), .text(id.uuidString)]
         )
     }
 
@@ -76,6 +100,7 @@ final class DeviceRuleStore {
             isEnabled: row.bool("is_enabled"),
             createdAt: createdAt,
             updatedAt: updatedAt,
+            lastTriggeredAt: row.double("last_triggered_at").map(Date.init(timeIntervalSince1970:)),
             deletedAt: deletedAt,
             syncState: SyncState(rawValue: row.text("sync_state") ?? "") ?? .pending
         )

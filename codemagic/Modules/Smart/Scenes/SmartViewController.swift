@@ -324,7 +324,11 @@ extension SmartViewController: UITableViewDataSource {
             guard let cell = tableView.dequeueReusableCell(
                 withIdentifier: RuleCell.reuseIdentifier, for: indexPath
             ) as? RuleCell else { return UITableViewCell() }
-            cell.configure(rule: rule, targetName: viewModel.deviceName(for: rule)) { [weak self] in
+            cell.configure(
+                rule: rule,
+                targetName: viewModel.deviceName(for: rule),
+                lastTriggerText: viewModel.lastTriggerText(for: rule)
+            ) { [weak self] in
                 self?.viewModel.toggleRule(id: rule.id)
             }
             return cell
