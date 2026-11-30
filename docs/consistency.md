@@ -17,7 +17,7 @@
 ## 2. 每模块数据来源
 
 - **首页**：CoreBluetooth / BLE 扫描 + `saved_devices` / `recent_devices` / `readings` / `scenarios`。
-- **首页今日读数**：`GET /my/readings/daily`；有当前家庭用 `scope=household` 且必须带 `householdId`，否则 `scope=account` 且禁止带 `householdId`。`date` 按 `tz` 的本地自然日（`yyyy-MM-dd`，缺省 `TimeZone.current`）；成功后 60s / 失败 20s 内同上下文不重复请求。空 `items` 或查询失败隐藏区块，不展示假 0；失败保留同上下文上次成功数据，换家庭 / 跨天 / 换时区先清空旧汇总并丢弃迟到回调。
+- **首页今日读数**：`GET /my/readings/daily`；有当前家庭用 `scope=household` 且必须带 `householdId`，否则 `scope=account` 且禁止带 `householdId`。`date` 按 `tz` 的本地自然日（`yyyy-MM-dd`，缺省 `TimeZone.current`）；成功后 60s / 失败 20s 内同上下文不重复请求。空 `items` 或查询失败隐藏区块，不展示假 0；失败保留同上下文上次成功数据，换家庭 / 跨天 / 换时区先清空旧汇总并丢弃迟到回调。默认展示条数最多的 3 项，超过 3 项可在原卡片内展开 / 收起全部，不新增页面入口；换上下文自动收起。
 - **智能**：本地 `rules` / `scan_logs` + 服务端场景。
 - **产品 / 市场**：`GET /catalog/device-types`（类型 / GATT / 指标 / 限制 / 兼容性）+ `GET /device-types/{type}/catalog`（固件 / 配件）；本地 SQLite 仅缓存与断网兜底。
 - **我的**：系统权限状态 + 扫描日志 + 同步状态。
