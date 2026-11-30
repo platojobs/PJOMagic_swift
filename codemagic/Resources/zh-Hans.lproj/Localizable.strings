@@ -334,6 +334,8 @@
 "home.daily.title" = "今日读数";
 "home.daily.expand" = "查看全部 %@ 项";
 "home.daily.collapse" = "收起";
+"home.daily.updated" = "更新于 %@";
+"home.daily.justNow" = "刚刚";
 "home.deviceGone" = "设备已删除或不在本机";
 "home.editAliasGroup" = "编辑备注与分组";
 "home.editNote" = "备注名用于展示，分组用于首页分段。";

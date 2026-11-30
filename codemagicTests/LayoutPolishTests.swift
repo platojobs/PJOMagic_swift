@@ -95,7 +95,8 @@ final class LayoutPolishTests: XCTestCase {
                         metric: "pressure_hpa", unit: "hPa", count: 12, deviceCount: 1,
                         minValue: 1008, maxValue: 1020, avg: 1013.2, last: 1012
                     ),
-                ]
+                ],
+                updatedText: "更新于 1 分钟前"
             )
             let width: CGFloat = 361
             let fitting = cell.systemLayoutSizeFitting(
@@ -144,6 +145,7 @@ final class LayoutPolishTests: XCTestCase {
                 ],
                 showsExpand: true,
                 isExpanded: true,
+                updatedText: "更新于 1 分钟前",
                 onToggle: {}
             )
             let width: CGFloat = 361

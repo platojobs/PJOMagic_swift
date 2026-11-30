@@ -191,6 +191,69 @@ final class DailyReadingsTests: XCTestCase {
         )
     }
 
+    func testDailySuccessRecordsUpdateTimeAndText() throws {
+        let instant = try XCTUnwrap(SyncDateCodec.parse("2026-11-30T02:00:00Z"))
+        var current = instant
+        let api = FakeDailyReadingsAPI()
+        api.result = .success(makeSummary(items: [makeItem(metric: "heart_rate", count: 6)]))
+        let viewModel = makeViewModel(dailyAPI: api, now: { current })
+
+        viewModel.reload()
+
+        XCTAssertEqual(viewModel.dailyLastSucceededAt, instant)
+        XCTAssertEqual(
+            viewModel.dailyUpdatedText,
+            L10n.f("home.daily.updated", L10n.t("home.daily.justNow")),
+            "1 分钟内显示「刚刚」，不出现 0 秒后"
+        )
+
+        current = current.addingTimeInterval(120)
+        XCTAssertEqual(
+            viewModel.dailyUpdatedText,
+            L10n.f("home.daily.updated", RelativeTimeText.short(for: instant, relativeTo: current)),
+            "超过 1 分钟改为相对时间"
+        )
+    }
+
+    func testDailyFailureKeepsLastSuccessTimeAndSummary() throws {
+        var current = try XCTUnwrap(SyncDateCodec.parse("2026-11-30T02:00:00Z"))
+        let api = FakeDailyReadingsAPI()
+        api.result = .success(makeSummary(items: [makeItem(metric: "heart_rate", count: 6)]))
+        let viewModel = makeViewModel(dailyAPI: api, now: { current })
+        viewModel.reload()
+        let succeededAt = try XCTUnwrap(viewModel.dailyLastSucceededAt)
+
+        current = current.addingTimeInterval(61)
+        api.result = .failure(.network("offline"))
+        viewModel.reload()
+
+        XCTAssertTrue(viewModel.hasDailyReadings, "失败保留上次成功汇总")
+        XCTAssertEqual(viewModel.dailyLastSucceededAt, succeededAt, "失败不刷新成功时间")
+        XCTAssertNotNil(viewModel.dailyUpdatedText, "仍有可展示数据时保留更新时间文案")
+    }
+
+    func testDailyContextChangeClearsUpdateTime() throws {
+        let personal = try seedHousehold(name: "我的家", personal: true)
+        let shared = try seedHousehold(name: "共享家", personal: false)
+        metadata.currentHouseholdRemoteID = personal.remoteID
+        let instant = try XCTUnwrap(SyncDateCodec.parse("2026-11-30T02:00:00Z"))
+        let api = FakeDailyReadingsAPI()
+        api.result = .success(makeSummary(items: [makeItem(metric: "heart_rate", count: 6)]))
+        let viewModel = makeViewModel(
+            dailyAPI: api,
+            householdService: makeHouseholdService(),
+            now: { instant }
+        )
+        viewModel.reload()
+        XCTAssertNotNil(viewModel.dailyLastSucceededAt)
+
+        api.defersCompletion = true
+        viewModel.switchHousehold(localID: shared.id) {}
+
+        XCTAssertNil(viewModel.dailyLastSucceededAt, "换家庭立即清空上次成功时间")
+        XCTAssertNil(viewModel.dailyUpdatedText, "清空后不再展示旧家庭的更新时间")
+    }
+
     func testDailyCardExpandsAllMetricsAndCollapses() throws {
         let instant = try XCTUnwrap(SyncDateCodec.parse("2026-11-30T02:00:00Z"))
         let api = FakeDailyReadingsAPI()
@@ -299,8 +362,8 @@ final class DailyReadingsTests: XCTestCase {
         XCTAssertEqual(api.requests.count, 1, "成功后 60s 内不重复请求")
 
         current = current.addingTimeInterval(31)
-        viewModel.reload()
-        XCTAssertEqual(api.requests.count, 2, "60s 后重新请求")
+        viewModel.refreshDailyReadings()
+        XCTAssertEqual(api.requests.count, 2, "60s 后自动刷新可重新请求")
 
         api.result = .failure(.network("offline"))
         current = current.addingTimeInterval(61)

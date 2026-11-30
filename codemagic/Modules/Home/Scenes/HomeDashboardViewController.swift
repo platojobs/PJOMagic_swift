@@ -35,6 +35,8 @@ final class HomeDashboardViewController: UIViewController {
     /// 设备卡高度测量用：隐藏、不参与交互，但挂在视图树里，AX 字号会真实放大后再测量。
     private let sizingCard = DeviceCardCell(frame: .zero)
     private var sizingCardWidth: NSLayoutConstraint?
+    /// 首页可见时每分钟刷新一次今日读数；离开页面或退后台即停止。
+    private var dailyRefreshTimer: Timer?
 
     /// 收起状态只保存在当前会话：房间分区标题可点击展开 / 收起，未分配分区固定排最后。
     private var collapsedRoomIDs: Set<UUID> = []
@@ -140,6 +142,12 @@ final class HomeDashboardViewController: UIViewController {
             name: .syncDidApplyChanges,
             object: nil
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleWillEnterForeground),
+            name: UIApplication.willEnterForegroundNotification,
+            object: nil
+        )
         viewModel.reload()
         LaunchMetrics.mark("home-data-ready")
     }
@@ -149,9 +157,46 @@ final class HomeDashboardViewController: UIViewController {
         viewModel.reload()
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        startDailyRefreshTimer()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        stopDailyRefreshTimer()
+    }
+
+    deinit {
+        dailyRefreshTimer?.invalidate()
+    }
+
     @objc private func handleSyncDidApplyChanges() {
         guard isViewLoaded, view.window != nil else { return }
         viewModel.reload()
+    }
+
+    @objc private func handleWillEnterForeground() {
+        // 回前台时不等下一分钟，立刻补一次；节流保证不会与 viewWillAppear 重复请求。
+        guard isViewLoaded, view.window != nil else { return }
+        viewModel.refreshDailyReadings()
+    }
+
+    private func startDailyRefreshTimer() {
+        guard dailyRefreshTimer == nil else { return }
+        let timer = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
+            self?.viewModel.refreshDailyReadings()
+        }
+        timer.tolerance = 5
+        RunLoop.main.add(timer, forMode: .common)
+        dailyRefreshTimer = timer
+        // 进入页面立刻补一次；成功 60s 内会被视图模型的节流跳过。
+        viewModel.refreshDailyReadings()
+    }
+
+    private func stopDailyRefreshTimer() {
+        dailyRefreshTimer?.invalidate()
+        dailyRefreshTimer = nil
     }
 
 
@@ -881,6 +926,7 @@ extension HomeDashboardViewController: UICollectionViewDataSource {
                 highlights: viewModel.dailyVisibleItems,
                 showsExpand: viewModel.showsDailyExpand,
                 isExpanded: viewModel.isDailyExpanded,
+                updatedText: viewModel.dailyUpdatedText,
                 onToggle: { [weak self] in self?.viewModel.toggleDailyExpanded() }
             )
             return cell

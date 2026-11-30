@@ -514,6 +514,7 @@ final class DailyReadingsCell: UICollectionViewCell {
     private let headerStack = UIStackView()
     private let headerSpacer = UIView()
     private let rowsStack = UIStackView()
+    private let updatedLabel = UILabel()
     private var rowViews: [DailyReadingsRowView] = []
     private var onToggle: (() -> Void)?
 
@@ -558,7 +559,13 @@ final class DailyReadingsCell: UICollectionViewCell {
         rowsStack.axis = .vertical
         rowsStack.spacing = Layout.space8
 
-        let stack = UIStackView(arrangedSubviews: [headerStack, summaryLabel, rowsStack])
+        updatedLabel.applyFont(AppText.footnote.font())
+        updatedLabel.textColor = Palette.textTertiary
+        updatedLabel.numberOfLines = 0
+        updatedLabel.lineBreakMode = .byWordWrapping
+        updatedLabel.lineBreakStrategy = .pushOut
+
+        let stack = UIStackView(arrangedSubviews: [headerStack, summaryLabel, rowsStack, updatedLabel])
         stack.axis = .vertical
         stack.spacing = Layout.space8
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -590,6 +597,7 @@ final class DailyReadingsCell: UICollectionViewCell {
         highlights: [DailyMetricSummary],
         showsExpand: Bool = false,
         isExpanded: Bool = false,
+        updatedText: String? = nil,
         onToggle: (() -> Void)? = nil
     ) {
         titleLabel.text = L10n.t("home.daily.title")
@@ -605,6 +613,8 @@ final class DailyReadingsCell: UICollectionViewCell {
             for: .normal
         )
         self.onToggle = onToggle
+        updatedLabel.text = updatedText
+        updatedLabel.isHidden = updatedText == nil
         rowsStack.arrangedSubviews.forEach {
             rowsStack.removeArrangedSubview($0)
             $0.removeFromSuperview()

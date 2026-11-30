@@ -334,6 +334,8 @@
 "home.daily.title" = "Readings today";
 "home.daily.expand" = "Show all %@ metrics";
 "home.daily.collapse" = "Show less";
+"home.daily.updated" = "Updated %@";
+"home.daily.justNow" = "just now";
 "home.deviceGone" = "The device was deleted or is not on this device";
 "home.editAliasGroup" = "Edit alias and group";
 "home.editNote" = "The alias is shown in the list; the group is used for Home sections.";

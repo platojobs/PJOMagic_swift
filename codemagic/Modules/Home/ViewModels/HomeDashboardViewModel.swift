@@ -18,6 +18,8 @@ final class HomeDashboardViewModel {
     private(set) var isDailyLoading = false
     /// 今日读数是否展开显示全部指标；默认只展示条数最多的 3 项。
     private(set) var isDailyExpanded = false
+    /// 最近一次成功取到今日读数的本地时间；用于卡片「更新于」提示。
+    private(set) var dailyLastSucceededAt: Date?
 
     var onChange: (() -> Void)?
     /// 解绑结果：界面据此提示「已解绑」或「待解绑，联网后自动重试」。
@@ -158,6 +160,21 @@ final class HomeDashboardViewModel {
 
     /// 超过 3 项才出现「查看全部」控件；≤3 项不增加多余操作。
     var showsDailyExpand: Bool { sortedDailyItems.count > 3 }
+
+    /// 「更新于 刚刚 / 3 分钟前」：只在有可展示汇总时出现，失败时继续显示上次成功时间。
+    var dailyUpdatedText: String? {
+        guard dailySummary != nil, let succeededAt = dailyLastSucceededAt else { return nil }
+        let current = now()
+        let relative = current.timeIntervalSince(succeededAt) < 60
+            ? L10n.t("home.daily.justNow")
+            : RelativeTimeText.short(for: succeededAt, relativeTo: current)
+        return L10n.f("home.daily.updated", relative)
+    }
+
+    /// 首页可见时的自动刷新入口；仍复用成功 60s / 失败 20s 节流。
+    func refreshDailyReadings() {
+        requestDailyReadings()
+    }
 
     func toggleDailyExpanded() {
         guard showsDailyExpand else { return }
@@ -580,6 +597,7 @@ final class HomeDashboardViewModel {
             dailySummary = nil
             dailyLastAttemptAt = nil
             dailyLastSucceeded = false
+            dailyLastSucceededAt = nil
             isDailyLoading = false
             isDailyExpanded = false
             dailyGeneration += 1
@@ -607,6 +625,7 @@ final class HomeDashboardViewModel {
             switch result {
             case .success(let summary):
                 self.dailyLastSucceeded = true
+                self.dailyLastSucceededAt = self.now()
                 self.dailySummary = summary.items.isEmpty ? nil : summary
                 if summary.items.count <= 3 {
                     self.isDailyExpanded = false
