@@ -76,6 +76,10 @@
 "alerts.clearFailed" = "清空失败：%@";
 "alerts.loadFailed" = "告警记录加载失败：%@";
 "alerts.loadFailedTitle" = "无法加载告警记录";
+"alerts.unread.count" = "%@ 条未读";
+"alerts.markAllRead" = "全部已读";
+"alerts.markedRead" = "已全部标记为已读";
+"alerts.a11y.unread" = "未读";
 "bluetooth.connectionFailed" = "连接失败";
 "bluetooth.connectionTimeout" = "连接超时";
 "bluetooth.deviceNotFound" = "未找到该蓝牙设备";

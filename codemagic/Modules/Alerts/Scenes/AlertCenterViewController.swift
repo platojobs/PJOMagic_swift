@@ -6,6 +6,10 @@ final class AlertCenterViewController: UIViewController {
     private let onOpenRules: (() -> Void)?
 
     private let filterControl: UISegmentedControl
+    private let headerStack = UIStackView()
+    private let unreadBar = UIView()
+    private let unreadLabel = UILabel()
+    private let markAllReadButton = AppButton(style: .filterChip, title: L10n.t("alerts.markAllRead"))
     private let tableView = UITableView(frame: .zero, style: .plain)
     private let emptyStateView = EmptyStateView()
     private let refreshControl = UIRefreshControl()
@@ -31,12 +35,17 @@ final class AlertCenterViewController: UIViewController {
         view.backgroundColor = Palette.canvas
         configureNavigation()
         configureFilter()
+        configureUnreadBar()
         configureTableView()
         configureFooter()
         viewModel.onChange = { [weak self] in self?.applyState() }
         viewModel.onCleared = { [weak self] in
             guard let self else { return }
             ToastView.show(L10n.t("alerts.clearDone"), kind: .success, in: self)
+        }
+        viewModel.onMarkedRead = { [weak self] in
+            guard let self else { return }
+            ToastView.show(L10n.t("alerts.markedRead"), kind: .success, in: self)
         }
         viewModel.reload()
     }
@@ -68,13 +77,53 @@ final class AlertCenterViewController: UIViewController {
     private func configureFilter() {
         filterControl.selectedSegmentIndex = viewModel.filter.rawValue
         filterControl.addTarget(self, action: #selector(handleFilterChange), for: .valueChanged)
-        filterControl.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(filterControl)
+
+        headerStack.axis = .vertical
+        headerStack.spacing = Layout.space8
+        headerStack.translatesAutoresizingMaskIntoConstraints = false
+        headerStack.addArrangedSubview(filterControl)
+        view.addSubview(headerStack)
         NSLayoutConstraint.activate([
-            filterControl.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: Layout.space8),
-            filterControl.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: Layout.pageMargin),
-            filterControl.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -Layout.pageMargin),
+            headerStack.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: Layout.space8),
+            headerStack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: Layout.pageMargin),
+            headerStack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -Layout.pageMargin),
         ])
+    }
+
+    /// 未读提示条：仅在存在未读告警时显示，可一键全部标记已读。
+    private func configureUnreadBar() {
+        unreadBar.backgroundColor = Palette.warningBg
+        unreadBar.layer.cornerRadius = Radius.card
+        unreadBar.layer.cornerCurve = .continuous
+        unreadBar.isHidden = true
+
+        unreadLabel.font = AppText.caption.font()
+        unreadLabel.adjustsFontForContentSizeCategory = true
+        unreadLabel.textColor = Palette.warning
+        unreadLabel.numberOfLines = 0
+
+        markAllReadButton.addTarget(self, action: #selector(handleMarkAllRead), for: .touchUpInside)
+        markAllReadButton.setContentHuggingPriority(.required, for: .horizontal)
+        unreadLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        let contentStack = UIStackView(arrangedSubviews: [unreadLabel, markAllReadButton])
+        contentStack.axis = .horizontal
+        contentStack.alignment = .center
+        contentStack.spacing = Layout.space8
+        contentStack.translatesAutoresizingMaskIntoConstraints = false
+        unreadBar.addSubview(contentStack)
+        // 由内容撑高，避免无固有高度的容器在竖向 Stack 中被拉伸。
+        let top = contentStack.topAnchor.constraint(equalTo: unreadBar.topAnchor, constant: Layout.space4)
+        let bottom = contentStack.bottomAnchor.constraint(equalTo: unreadBar.bottomAnchor, constant: -Layout.space4)
+        top.priority = .defaultHigh
+        bottom.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            top,
+            bottom,
+            contentStack.leadingAnchor.constraint(equalTo: unreadBar.leadingAnchor, constant: Layout.space12),
+            contentStack.trailingAnchor.constraint(equalTo: unreadBar.trailingAnchor, constant: -Layout.space8),
+        ])
+        headerStack.addArrangedSubview(unreadBar)
     }
 
     private func configureTableView() {
@@ -95,7 +144,7 @@ final class AlertCenterViewController: UIViewController {
         tableView.refreshControl = refreshControl
         view.addSubview(tableView)
         NSLayoutConstraint.activate([
-            tableView.topAnchor.constraint(equalTo: filterControl.bottomAnchor, constant: Layout.space8),
+            tableView.topAnchor.constraint(equalTo: headerStack.bottomAnchor, constant: Layout.space8),
             tableView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             tableView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             tableView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
@@ -117,6 +166,8 @@ final class AlertCenterViewController: UIViewController {
     }
 
     private func applyState() {
+        unreadBar.isHidden = !viewModel.hasUnread
+        unreadLabel.text = L10n.f("alerts.unread.count", String(describing: viewModel.unreadCount))
         if viewModel.isEmpty {
             configureEmptyState()
             tableView.backgroundView = emptyStateView
@@ -188,6 +239,10 @@ final class AlertCenterViewController: UIViewController {
         viewModel.loadMore()
     }
 
+    @objc private func handleMarkAllRead() {
+        viewModel.markAllRead()
+    }
+
     @objc private func confirmClear() {
         let alert = UIAlertController(
             title: L10n.t("alerts.clearConfirmTitle"),
@@ -235,7 +290,17 @@ extension AlertCenterViewController: UITableViewDataSource {
             : Palette.textTertiary
         cell.contentConfiguration = configuration
         cell.selectionStyle = .none
-        cell.accessibilityLabel = "\(entry.level.title), \(time), \(entry.message)"
+        if viewModel.isUnread(entry) {
+            let dot = UIView(frame: CGRect(x: 0, y: 0, width: 8, height: 8))
+            dot.backgroundColor = Palette.warning
+            dot.layer.cornerRadius = 4
+            dot.isAccessibilityElement = false
+            cell.accessoryView = dot
+            cell.accessibilityLabel = "\(L10n.t("alerts.a11y.unread")), \(entry.level.title), \(time), \(entry.message)"
+        } else {
+            cell.accessoryView = nil
+            cell.accessibilityLabel = "\(entry.level.title), \(time), \(entry.message)"
+        }
         return cell
     }
 }

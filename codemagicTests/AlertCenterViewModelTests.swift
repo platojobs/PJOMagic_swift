@@ -4,6 +4,9 @@ import XCTest
 final class AlertCenterViewModelTests: XCTestCase {
     private var testDatabase: TestDatabase!
     private var store: ScanLogStore!
+    private var suiteName = ""
+    private var defaults: UserDefaults!
+    private var settingsStore: SettingsStore!
 
     private let calendar = Calendar.current
 
@@ -15,9 +18,16 @@ final class AlertCenterViewModelTests: XCTestCase {
     override func setUpWithError() throws {
         testDatabase = try TestDatabase()
         store = ScanLogStore(database: testDatabase.database)
+        suiteName = "AlertCenterViewModelTests-\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suiteName)
+        defaults.removePersistentDomain(forName: suiteName)
+        settingsStore = SettingsStore(defaults: defaults)
     }
 
     override func tearDownWithError() throws {
+        defaults.removePersistentDomain(forName: suiteName)
+        defaults = nil
+        settingsStore = nil
         testDatabase?.cleanUp()
         testDatabase = nil
         store = nil
@@ -128,6 +138,97 @@ final class AlertCenterViewModelTests: XCTestCase {
         XCTAssertTrue(viewModel.isFilteredEmpty)
         XCTAssertEqual(viewModel.totalCount, 2)
         XCTAssertTrue(viewModel.canClear)
+    }
+
+    func testFirstOpenEstablishesBaselineAndTreatsExistingAlertsAsRead() throws {
+        try append(level: .warning, message: "旧告警", at: fixedNow.addingTimeInterval(-600))
+        XCTAssertNil(settingsStore.alertsLastViewedAt)
+
+        let viewModel = AlertCenterViewModel(
+            store: store,
+            now: { self.fixedNow },
+            settingsStore: settingsStore
+        )
+        viewModel.reload()
+
+        XCTAssertEqual(viewModel.unreadCount, 0)
+        XCTAssertFalse(viewModel.hasUnread)
+        XCTAssertFalse(viewModel.isUnread(viewModel.entries[0]))
+        XCTAssertEqual(settingsStore.alertsLastViewedAt, fixedNow, "首次进入应写入基线，旧告警不提示未读")
+    }
+
+    func testUnreadCountsWarningsAfterBaselineAcrossFiltersAndPages() throws {
+        settingsStore.alertsLastViewedAt = fixedNow.addingTimeInterval(-3600)
+        try append(level: .warning, message: "未读 1", at: fixedNow.addingTimeInterval(-60))
+        try append(level: .warning, message: "未读 2", at: fixedNow.addingTimeInterval(-120))
+        try append(level: .warning, message: "已读", at: fixedNow.addingTimeInterval(-7200))
+        try append(level: .info, message: "恢复记录", at: fixedNow.addingTimeInterval(-30))
+
+        let viewModel = AlertCenterViewModel(
+            store: store,
+            pageSize: 2,
+            now: { self.fixedNow },
+            settingsStore: settingsStore
+        )
+        viewModel.reload()
+        XCTAssertEqual(viewModel.entries.count, 2, "分页只加载首页")
+        XCTAssertEqual(viewModel.unreadCount, 2, "未读计数不受分页影响，且只统计 warning")
+
+        viewModel.updateFilter(.alert)
+        XCTAssertEqual(viewModel.unreadCount, 2)
+
+        viewModel.updateFilter(.info)
+        XCTAssertEqual(viewModel.unreadCount, 2, "未读计数不随筛选变化")
+        XCTAssertTrue(viewModel.entries.allSatisfy { !viewModel.isUnread($0) }, "info 记录不计为未读")
+    }
+
+    func testMarkAllReadPersistsAndClearsUnread() throws {
+        settingsStore.alertsLastViewedAt = fixedNow.addingTimeInterval(-3600)
+        try append(level: .warning, message: "未读", at: fixedNow.addingTimeInterval(-60))
+
+        let viewModel = AlertCenterViewModel(
+            store: store,
+            now: { self.fixedNow },
+            settingsStore: settingsStore
+        )
+        var markedRead = false
+        viewModel.onMarkedRead = { markedRead = true }
+        viewModel.reload()
+        XCTAssertEqual(viewModel.unreadCount, 1)
+        XCTAssertTrue(viewModel.isUnread(viewModel.entries[0]))
+
+        viewModel.markAllRead()
+
+        XCTAssertTrue(markedRead)
+        XCTAssertEqual(viewModel.unreadCount, 0)
+        XCTAssertFalse(viewModel.isUnread(viewModel.entries[0]))
+        XCTAssertEqual(settingsStore.alertsLastViewedAt, fixedNow)
+
+        let reopened = AlertCenterViewModel(
+            store: store,
+            now: { self.fixedNow.addingTimeInterval(60) },
+            settingsStore: settingsStore
+        )
+        reopened.reload()
+        XCTAssertEqual(reopened.unreadCount, 0, "重新进入应读取持久化的已读基线")
+    }
+
+    func testClearAllMarksBaselineAndResetsUnread() throws {
+        settingsStore.alertsLastViewedAt = fixedNow.addingTimeInterval(-3600)
+        try append(level: .warning, message: "未读", at: fixedNow.addingTimeInterval(-60))
+
+        let viewModel = AlertCenterViewModel(
+            store: store,
+            now: { self.fixedNow },
+            settingsStore: settingsStore
+        )
+        viewModel.reload()
+        XCTAssertEqual(viewModel.unreadCount, 1)
+
+        viewModel.clearAll()
+
+        XCTAssertEqual(viewModel.unreadCount, 0)
+        XCTAssertEqual(settingsStore.alertsLastViewedAt, fixedNow, "清空后应同步已读基线")
     }
 
     // MARK: - Helpers

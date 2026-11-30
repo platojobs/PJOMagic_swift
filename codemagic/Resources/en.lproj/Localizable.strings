@@ -76,6 +76,10 @@
 "alerts.clearFailed" = "Failed to clear: %@";
 "alerts.loadFailed" = "Failed to load alerts: %@";
 "alerts.loadFailedTitle" = "Unable to load alerts";
+"alerts.unread.count" = "%@ unread";
+"alerts.markAllRead" = "Mark all read";
+"alerts.markedRead" = "All alerts marked as read";
+"alerts.a11y.unread" = "Unread";
 "bluetooth.connectionFailed" = "Connection failed";
 "bluetooth.connectionTimeout" = "Connection timed out";
 "bluetooth.deviceNotFound" = "Bluetooth device not found";

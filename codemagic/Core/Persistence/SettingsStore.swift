@@ -11,6 +11,7 @@ final class SettingsStore {
         static let deviceSort = "settings.deviceSort"
         static let backgroundCollection = "settings.backgroundCollection"
         static let ruleAlertsMutedUntil = "settings.ruleAlertsMutedUntil"
+        static let alertsLastViewedAt = "settings.alertsLastViewedAt"
         static let onboardingCompleted = "settings.onboardingCompleted"
         static let onboardingStep = "settings.onboardingStep"
     }
@@ -113,6 +114,22 @@ final class SettingsStore {
                 defaults.set(newValue.timeIntervalSince1970, forKey: Key.ruleAlertsMutedUntil)
             } else {
                 defaults.removeObject(forKey: Key.ruleAlertsMutedUntil)
+            }
+        }
+    }
+
+    /// 上次在告警中心标记已读的时间；nil 表示首次进入，尚无基线。
+    var alertsLastViewedAt: Date? {
+        get {
+            let value = defaults.double(forKey: Key.alertsLastViewedAt)
+            guard value > 0 else { return nil }
+            return Date(timeIntervalSince1970: value)
+        }
+        set {
+            if let newValue {
+                defaults.set(newValue.timeIntervalSince1970, forKey: Key.alertsLastViewedAt)
+            } else {
+                defaults.removeObject(forKey: Key.alertsLastViewedAt)
             }
         }
     }

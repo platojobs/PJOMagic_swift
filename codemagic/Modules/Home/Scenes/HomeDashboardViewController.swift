@@ -787,7 +787,10 @@ final class HomeDashboardViewController: UIViewController {
     /// 今日告警卡片进入告警记录；空态或需要调整规则时再切到「智能」。
     private func openAlertCenter() {
         let controller = AlertCenterViewController(
-            viewModel: AlertCenterViewModel(store: environment.scanLogStore)
+            viewModel: AlertCenterViewModel(
+                store: environment.scanLogStore,
+                settingsStore: environment.settingsStore
+            )
         ) { [weak self] in
             self?.navigationController?.popToRootViewController(animated: false)
             self?.tabBarController?.selectedIndex = 1

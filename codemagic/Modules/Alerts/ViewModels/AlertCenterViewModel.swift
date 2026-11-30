@@ -39,28 +39,37 @@ final class AlertCenterViewModel {
     private(set) var hasMore = false
     private(set) var isLoading = false
     private(set) var lastErrorMessage: String?
+    /// 上次标记已读之后新增的告警条数（仅 warning，与首页今日告警口径一致）。
+    private(set) var unreadCount = 0
 
     var onChange: (() -> Void)?
     var onCleared: (() -> Void)?
+    var onMarkedRead: (() -> Void)?
 
     private let store: ScanLogStore
+    private let settingsStore: SettingsStore?
     private let now: () -> Date
     private let calendar: Calendar
     private let pageSize: Int
+    private var readCutoff: Date?
 
     init(
         store: ScanLogStore,
         pageSize: Int = 50,
         calendar: Calendar = .current,
-        now: @escaping () -> Date = Date.init
+        now: @escaping () -> Date = Date.init,
+        settingsStore: SettingsStore? = nil
     ) {
         self.store = store
         self.pageSize = pageSize
         self.calendar = calendar
         self.now = now
+        self.settingsStore = settingsStore
     }
 
     var isEmpty: Bool { entries.isEmpty }
+
+    var hasUnread: Bool { unreadCount > 0 }
 
     /// 清空按钮按全部告警记录判断，不受当前筛选影响。
     var canClear: Bool { totalCount > 0 }
@@ -75,15 +84,36 @@ final class AlertCenterViewModel {
             hasMore = page.count > pageSize
             entries = Array(page.prefix(pageSize))
             totalCount = try store.countRuleAlerts()
+            readCutoff = resolveReadCutoff()
+            unreadCount = try currentUnreadCount()
             lastErrorMessage = nil
         } catch {
             entries = []
             hasMore = false
             totalCount = 0
+            unreadCount = 0
             lastErrorMessage = L10n.f("alerts.loadFailed", String(describing: error))
         }
         isLoading = false
         onChange?()
+    }
+
+    /// 未读判定：标记已读时间之后触发的告警（仅 warning）。
+    /// 无设置存储或尚未建立基线时不标记未读，保持旧行为。
+    func isUnread(_ entry: ScanLogEntry) -> Bool {
+        guard entry.level == .warning, let readCutoff else { return false }
+        return entry.occurredAt >= readCutoff
+    }
+
+    /// 标记全部已读：记录当前时间并清零未读，持久化到设置。
+    func markAllRead() {
+        guard let settingsStore else { return }
+        let timestamp = now()
+        settingsStore.alertsLastViewedAt = timestamp
+        readCutoff = timestamp
+        unreadCount = 0
+        onChange?()
+        onMarkedRead?()
     }
 
     func loadMore() {
@@ -118,6 +148,13 @@ final class AlertCenterViewModel {
             entries = []
             totalCount = 0
             hasMore = false
+            unreadCount = 0
+            // 清空即视为全部已读，避免下次进入仍提示未读。
+            if let settingsStore {
+                let timestamp = now()
+                settingsStore.alertsLastViewedAt = timestamp
+                readCutoff = timestamp
+            }
             lastErrorMessage = nil
             onCleared?()
         } catch {
@@ -132,6 +169,20 @@ final class AlertCenterViewModel {
         return grouped.keys.sorted(by: >).map { day in
             DaySection(day: day, title: dayTitle(for: day), entries: grouped[day] ?? [])
         }
+    }
+
+    /// 首次进入且没有基线时，把当前已有告警视为已读并落盘。
+    private func resolveReadCutoff() -> Date? {
+        guard let settingsStore else { return nil }
+        if let stored = settingsStore.alertsLastViewedAt { return stored }
+        let timestamp = now()
+        settingsStore.alertsLastViewedAt = timestamp
+        return timestamp
+    }
+
+    private func currentUnreadCount() throws -> Int {
+        guard let readCutoff else { return 0 }
+        return try store.countRuleAlerts(since: readCutoff)
     }
 
     private func dayTitle(for day: Date) -> String {
