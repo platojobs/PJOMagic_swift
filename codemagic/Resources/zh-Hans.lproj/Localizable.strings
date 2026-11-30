@@ -531,6 +531,8 @@
 "profile.generateTransferCode" = "生成接管码";
 "profile.lastSync" = "上次同步时间";
 "profile.minutes" = "%@ 分钟";
+"profile.ruleAlertsUnmute" = "取消静音（剩余 %@ 分钟）";
+"profile.ruleAlertsUnmuted" = "已取消告警静音";
 "profile.notificationPermission" = "通知权限";
 "profile.notificationsBehavior" = "规则命中时发送本地通知；同一设备同一规则在节流窗口内只提醒一次，恢复时发送「已恢复」。";
 "profile.notificationsDeniedNote" = "通知权限被拒绝，阈值告警不会弹出。请前往系统设置开启通知后返回本页。";

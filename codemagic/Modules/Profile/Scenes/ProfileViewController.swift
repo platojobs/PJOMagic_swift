@@ -685,7 +685,7 @@ extension ProfileViewController: UITableViewDataSource {
         case .accountData: return 2
         case .account: return 2
         case .sessions: return viewModel.canManageSessions ? 2 : 0
-        case .alerts: return 4
+        case .alerts: return viewModel.ruleAlertsMuteActionText == nil ? 4 : 5
         case .appearance: return 1
         case .settings: return 3
         case .support: return feedbackCoordinator == nil ? 1 : 3
@@ -868,6 +868,10 @@ extension ProfileViewController: UITableViewDataSource {
                     showsDisclosure: viewModel.needsNotificationSettings
                 )
             }
+            if indexPath.row == 4, let muteText = viewModel.ruleAlertsMuteActionText {
+                // 场景静音期间明确给出剩余时间与取消入口，避免用户以为告警开关坏了。
+                return makeActionCell(title: muteText, color: AppTheme.Palette.highlight)
+            }
             return makeValueCell(
                 title: L10n.t("profile.pushRegistration"),
                 value: viewModel.pushStatusText,
@@ -986,6 +990,10 @@ extension ProfileViewController: UITableViewDelegate {
             openSystemSettings()
         case .alerts where indexPath.row == 3:
             viewModel.retryPushRegistration()
+        case .alerts where indexPath.row == 4:
+            guard viewModel.ruleAlertsMuteActionText != nil else { break }
+            viewModel.unmuteRuleAlerts()
+            ToastView.show(L10n.t("profile.ruleAlertsUnmuted"), kind: .success, in: self)
         case .appearance where indexPath.row == 0:
             presentAppearancePicker()
         case .support where indexPath.row == 0:

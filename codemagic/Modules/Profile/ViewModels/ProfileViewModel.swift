@@ -371,6 +371,16 @@ final class ProfileViewModel {
 
     var ruleAlertThrottleText: String { L10n.f("profile.minutes", String(describing: ruleAlertThrottleMinutes)) }
 
+    /// 场景「静音告警 N 分钟」写入的持久化状态：静音中返回「取消静音（剩余 N 分钟）」文案，
+    /// 未静音返回 nil，界面不占位。静音到期后该行自动消失。
+    var ruleAlertsMuteActionText: String? { settingsStore.ruleAlertsMuteActionText() }
+
+    /// 取消静音：清空持久化时间点，下一条告警立即恢复通知。
+    func unmuteRuleAlerts() {
+        settingsStore.ruleAlertsMutedUntil = nil
+        onChange?()
+    }
+
     var notificationAuthorizationText: String {
         switch notificationAuthorization {
         case .authorized: return L10n.t("permission.status.granted")

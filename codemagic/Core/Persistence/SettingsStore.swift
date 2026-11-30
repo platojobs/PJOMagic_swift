@@ -144,6 +144,12 @@ final class SettingsStore {
         return max(1, Int(ceil(until.timeIntervalSince(date) / 60)))
     }
 
+    /// 「我的」页告警静音操作文案：静音中返回剩余时间与取消入口，未静音 / 已到期返回 nil。
+    func ruleAlertsMuteActionText(at date: Date = Date()) -> String? {
+        guard isRuleAlertsMuted(at: date) else { return nil }
+        return L10n.f("profile.ruleAlertsUnmute", String(describing: remainingMuteMinutes(at: date)))
+    }
+
     /// 「我的」页展示的后台采集状态说明。
     func backgroundCollectionStatusText(connectedCount: Int = 0) -> String {
         if backgroundCollectionEnabled {

@@ -531,6 +531,8 @@
 "profile.generateTransferCode" = "Generate Transfer Code";
 "profile.lastSync" = "Last sync";
 "profile.minutes" = "%@ minutes";
+"profile.ruleAlertsUnmute" = "Unmute alerts (%@ min left)";
+"profile.ruleAlertsUnmuted" = "Alert notifications unmuted";
 "profile.notificationPermission" = "Notification permission";
 "profile.notificationsBehavior" = "Sends a local notification when a rule triggers; the same rule on the same device alerts only once per throttle window. Recovery sends a “Recovered” notification.";
 "profile.notificationsDeniedNote" = "Notification permission was denied, so threshold alerts will not appear. Open Settings, enable notifications, and come back.";
