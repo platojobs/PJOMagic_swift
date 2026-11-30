@@ -327,6 +327,11 @@
 "sync.unbindPendingLog" = "Unbind “%@” pending; will retry";
 "sync.unbindRetryFailed" = "Retry unbind “%@” failed (%@)";
 "sync.unbindWriteFailed" = "Failed to persist unbind result: %@";
+"home.daily.average" = "Avg %@";
+"home.daily.latest" = "Latest %@";
+"home.daily.metricCount" = "%@ readings";
+"home.daily.summary" = "%@ readings · %@ metrics";
+"home.daily.title" = "Readings today";
 "home.deviceGone" = "The device was deleted or is not on this device";
 "home.editAliasGroup" = "Edit alias and group";
 "home.editNote" = "The alias is shown in the list; the group is used for Home sections.";

@@ -502,3 +502,168 @@ final class HomeSectionHeaderView: UICollectionReusableView {
         header = replacement
     }
 }
+
+/// 今日读数：账号 / 家庭跨设备汇总，只读展示，最多 3 项指标。
+final class DailyReadingsCell: UICollectionViewCell {
+    static let reuseIdentifier = "DailyReadingsCell"
+
+    private let card = AppCardView()
+    private let titleLabel = UILabel()
+    private let summaryLabel = UILabel()
+    private let rowsStack = UIStackView()
+    private var rowViews: [DailyReadingsRowView] = []
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        contentView.addSubview(card)
+        card.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            card.topAnchor.constraint(equalTo: contentView.topAnchor),
+            card.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            card.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            card.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+        ])
+
+        titleLabel.applyFont(AppText.callout.font(weight: .semibold))
+        titleLabel.textColor = Palette.textPrimary
+        titleLabel.numberOfLines = 0
+        titleLabel.lineBreakMode = .byWordWrapping
+        titleLabel.lineBreakStrategy = .pushOut
+
+        summaryLabel.applyFont(AppText.caption.font())
+        summaryLabel.textColor = Palette.textSecondary
+        summaryLabel.numberOfLines = 0
+        summaryLabel.lineBreakMode = .byWordWrapping
+        summaryLabel.lineBreakStrategy = .pushOut
+
+        rowsStack.axis = .vertical
+        rowsStack.spacing = Layout.space8
+
+        let stack = UIStackView(arrangedSubviews: [titleLabel, summaryLabel, rowsStack])
+        stack.axis = .vertical
+        stack.spacing = Layout.space8
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        card.contentView.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: card.contentView.topAnchor),
+            stack.leadingAnchor.constraint(equalTo: card.contentView.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: card.contentView.trailingAnchor),
+            stack.bottomAnchor.constraint(equalTo: card.contentView.bottomAnchor),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        card.refreshDynamicLayerColors()
+        guard previousTraitCollection?.preferredContentSizeCategory
+            != traitCollection.preferredContentSizeCategory else { return }
+        applyArrangement()
+    }
+
+    func configure(totalCount: Int, metricCount: Int, highlights: [DailyMetricSummary]) {
+        titleLabel.text = L10n.t("home.daily.title")
+        summaryLabel.text = L10n.f("home.daily.summary", String(totalCount), String(metricCount))
+        rowsStack.arrangedSubviews.forEach {
+            rowsStack.removeArrangedSubview($0)
+            $0.removeFromSuperview()
+        }
+        rowViews = highlights.map { item in
+            let row = DailyReadingsRowView()
+            row.configure(
+                metricTitle: item.metricTitle,
+                count: item.count,
+                averageText: item.averageValueText,
+                latestText: item.latestValueText
+            )
+            rowsStack.addArrangedSubview(row)
+            return row
+        }
+        applyArrangement()
+    }
+
+    /// 常规字号指标名 / 条数一行、均值 / 最新值另起一行；AX 档指标名与条数也改为竖排，均不横向挤压。
+    private func applyArrangement() {
+        let isAccessibility = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+        rowViews.forEach { $0.applyArrangement(isAccessibility: isAccessibility) }
+    }
+}
+
+private final class DailyReadingsRowView: UIView {
+    private let nameLabel = UILabel()
+    private let countLabel = UILabel()
+    private let valueLabel = UILabel()
+    private let topStack = UIStackView()
+    private let stack = UIStackView()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        nameLabel.applyFont(AppText.body.font(weight: .medium))
+        nameLabel.textColor = Palette.textPrimary
+        nameLabel.numberOfLines = 0
+        nameLabel.lineBreakMode = .byWordWrapping
+        nameLabel.lineBreakStrategy = .pushOut
+        // 指标名优先保持整词（如「心率」不被挤成两行）。
+        nameLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        countLabel.applyFont(AppText.caption.font())
+        countLabel.textColor = Palette.textSecondary
+        countLabel.numberOfLines = 0
+        countLabel.lineBreakMode = .byWordWrapping
+        countLabel.lineBreakStrategy = .pushOut
+        countLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        valueLabel.applyFont(AppText.callout.font(weight: .semibold))
+        valueLabel.textColor = Palette.textPrimary
+        valueLabel.numberOfLines = 0
+        valueLabel.lineBreakMode = .byWordWrapping
+        valueLabel.lineBreakStrategy = .pushOut
+        valueLabel.textAlignment = .natural
+
+        topStack.axis = .horizontal
+        topStack.spacing = Layout.space8
+        topStack.alignment = .firstBaseline
+        topStack.addArrangedSubview(nameLabel)
+        topStack.addArrangedSubview(countLabel)
+
+        // 指标名 / 条数一行，均值 / 最新值单独一行：数值再长也不会把单位拆到下一行。
+        stack.axis = .vertical
+        stack.spacing = Layout.space4
+        stack.alignment = .fill
+        stack.addArrangedSubview(topStack)
+        stack.addArrangedSubview(valueLabel)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: topAnchor),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func configure(metricTitle: String, count: Int, averageText: String?, latestText: String?) {
+        nameLabel.text = metricTitle
+        countLabel.text = L10n.f("home.daily.metricCount", String(count))
+        var parts: [String] = []
+        if let averageText { parts.append(L10n.f("home.daily.average", averageText)) }
+        if let latestText { parts.append(L10n.f("home.daily.latest", latestText)) }
+        valueLabel.text = parts.joined(separator: " · ")
+        valueLabel.isHidden = parts.isEmpty
+    }
+
+    func applyArrangement(isAccessibility: Bool) {
+        topStack.axis = isAccessibility ? .vertical : .horizontal
+        topStack.alignment = isAccessibility ? .leading : .firstBaseline
+        stack.spacing = isAccessibility ? Layout.space8 : Layout.space4
+    }
+}

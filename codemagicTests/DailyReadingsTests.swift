@@ -1,0 +1,452 @@
+import UserNotifications
+import XCTest
+@testable import codemagic
+
+/// 今日读数：契约解码、本地日期、请求参数、首页展示 / 节流 / 换家庭。
+final class DailyReadingsTests: XCTestCase {
+    private let baseURL = URL(string: "http://127.0.0.1:8080")!
+    private let callbackQueue = DispatchQueue(label: "DailyReadingsTests.callback")
+
+    private var testDatabase: TestDatabase!
+    private var database: SQLiteDatabase!
+    private var deviceStore: SavedDeviceStore!
+    private var roomStore: RoomStore!
+    private var householdStore: HouseholdStore!
+    private var metadata: SyncMetadataStore!
+    private var settings: SettingsStore!
+    private var settingsSuiteName: String!
+    private var defaultsSuiteName: String!
+
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        testDatabase = try TestDatabase()
+        database = testDatabase.database
+        deviceStore = SavedDeviceStore(database: database)
+        roomStore = RoomStore(database: database)
+        householdStore = HouseholdStore(database: database)
+        let settingsSuite = "daily-tests-settings-\(UUID().uuidString)"
+        settingsSuiteName = settingsSuite
+        settings = SettingsStore(defaults: UserDefaults(suiteName: settingsSuite)!)
+        let defaultsSuite = "daily-tests-defaults-\(UUID().uuidString)"
+        defaultsSuiteName = defaultsSuite
+        metadata = SyncMetadataStore(defaults: UserDefaults(suiteName: defaultsSuite)!)
+    }
+
+    override func tearDown() {
+        UserDefaults().removePersistentDomain(forName: settingsSuiteName)
+        UserDefaults().removePersistentDomain(forName: defaultsSuiteName)
+        testDatabase?.cleanUp()
+        testDatabase = nil
+        super.tearDown()
+    }
+
+    // MARK: - 解码
+
+    func testDecodesSummaryWithUnitMappingAndUnknownMetric() throws {
+        let json = """
+        {
+          "scope": "account",
+          "householdId": null,
+          "date": "2026-11-29",
+          "timezone": "Asia/Shanghai",
+          "windowStart": "2026-11-28T16:00:00Z",
+          "windowEnd": "2026-11-29T16:00:00Z",
+          "items": [
+            {"metric":"temperature_celsius","unit":"celsius","count":96,"deviceCount":2,
+             "min":18.2,"max":26.7,"avg":22.9,"last":23.1,"lastAt":"2026-11-29T10:15:00Z"},
+            {"metric":"custom_metric","unit":"ppm","count":48,"deviceCount":1,
+             "min":400,"max":900,"avg":500.2,"last":480,"lastAt":"2026-11-29T10:12:00Z"}
+          ]
+        }
+        """
+        let summary = try JSONDecoder().decode(DailyReadingsSummary.self, from: Data(json.utf8))
+
+        XCTAssertEqual(summary.scope, .account)
+        XCTAssertNil(summary.householdID)
+        XCTAssertEqual(summary.date, "2026-11-29")
+        XCTAssertEqual(summary.timezone, "Asia/Shanghai")
+        XCTAssertEqual(summary.windowStart, SyncDateCodec.parse("2026-11-28T16:00:00Z"))
+        XCTAssertEqual(summary.items.count, 2)
+
+        let temperature = summary.items[0]
+        XCTAssertEqual(temperature.metricTitle, L10n.t("metric.temperature"))
+        XCTAssertEqual(temperature.displayUnit, "℃")
+        XCTAssertEqual(temperature.averageValueText, "22.9 ℃")
+        XCTAssertEqual(temperature.latestValueText, "23.1 ℃")
+        XCTAssertEqual(temperature.lastAt, SyncDateCodec.parse("2026-11-29T10:15:00Z"))
+
+        let unknown = summary.items[1]
+        XCTAssertEqual(unknown.metricTitle, "custom_metric", "未知指标原样展示，不折叠成 other")
+        XCTAssertEqual(unknown.displayUnit, "ppm")
+    }
+
+    func testDecodesEmptyItemsAndHouseholdScope() throws {
+        let json = """
+        {"scope":"household","householdId":"hh-1","date":"2026-11-30","timezone":"UTC",
+         "windowStart":"2026-11-30T00:00:00Z","windowEnd":"2026-12-01T00:00:00Z","items":[]}
+        """
+        let summary = try JSONDecoder().decode(DailyReadingsSummary.self, from: Data(json.utf8))
+
+        XCTAssertEqual(summary.scope, .household)
+        XCTAssertEqual(summary.householdID, "hh-1")
+        XCTAssertTrue(summary.items.isEmpty)
+    }
+
+    // MARK: - 本地日期
+
+    func testDailyDateUsesRequestedTimeZone() throws {
+        let instant = try XCTUnwrap(SyncDateCodec.parse("2026-11-29T16:30:00Z"))
+        let utc = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        let shanghai = try XCTUnwrap(TimeZone(identifier: "Asia/Shanghai"))
+        let losAngeles = try XCTUnwrap(TimeZone(identifier: "America/Los_Angeles"))
+
+        XCTAssertEqual(DailyReadingsDay.string(for: instant, timeZone: utc), "2026-11-29")
+        XCTAssertEqual(DailyReadingsDay.string(for: instant, timeZone: shanghai), "2026-11-30")
+        XCTAssertEqual(DailyReadingsDay.string(for: instant, timeZone: losAngeles), "2026-11-29")
+
+        let midnight = try XCTUnwrap(SyncDateCodec.parse("2026-11-29T16:00:00Z"))
+        XCTAssertEqual(
+            DailyReadingsDay.string(for: midnight, timeZone: shanghai),
+            "2026-11-30",
+            "上海本地 00:00 必须归到当天而不是前一天"
+        )
+    }
+
+    // MARK: - 请求参数
+
+    func testAccountRequestOmitsHouseholdID() throws {
+        let client = StubHTTPClient { _ in .success(Data(#"{"scope":"account","date":"2026-11-30","timezone":"Asia/Shanghai","items":[]}"#.utf8)) }
+        let api = makeClient(client)
+
+        let result = waitForDaily { completion in
+            api.fetchDailyReadings(
+                scope: .account,
+                householdID: nil,
+                date: "2026-11-30",
+                timeZone: "Asia/Shanghai",
+                metric: nil,
+                completion: completion
+            )
+        }
+        XCTAssertNoThrow(try result.get())
+
+        let request = try XCTUnwrap(client.requests.first)
+        XCTAssertEqual(request.url.path, "/api/v1/my/readings/daily")
+        XCTAssertEqual(request.headers["Authorization"], "Bearer test-token")
+        let items = try queryItems(of: request)
+        XCTAssertEqual(items.map(\.name), ["scope", "date", "tz"])
+        XCTAssertEqual(items.map(\.value), ["account", "2026-11-30", "Asia/Shanghai"])
+    }
+
+    func testHouseholdRequestIncludesHouseholdID() throws {
+        let client = StubHTTPClient { _ in .success(Data(#"{"scope":"household","householdId":"hh-1","date":"2026-11-30","timezone":"UTC","items":[]}"#.utf8)) }
+        let api = makeClient(client)
+
+        let result = waitForDaily { completion in
+            api.fetchDailyReadings(
+                scope: .household,
+                householdID: "hh-1",
+                date: "2026-11-30",
+                timeZone: "UTC",
+                metric: nil,
+                completion: completion
+            )
+        }
+        XCTAssertNoThrow(try result.get())
+
+        let request = try XCTUnwrap(client.requests.first)
+        let items = try queryItems(of: request)
+        XCTAssertEqual(items.map(\.name), ["scope", "householdId", "date", "tz"])
+        XCTAssertEqual(items.map(\.value), ["household", "hh-1", "2026-11-30", "UTC"])
+    }
+
+    // MARK: - 首页
+
+    func testHomeLoadsAccountDailyReadingsAndSortsHighlights() throws {
+        let instant = try XCTUnwrap(SyncDateCodec.parse("2026-11-30T02:00:00Z"))
+        let api = FakeDailyReadingsAPI()
+        api.result = .success(makeSummary(items: [
+            makeItem(metric: "temperature_celsius", unit: "celsius", count: 10, avg: 22.5, last: 23),
+            makeItem(metric: "heart_rate", unit: "bpm", count: 30, avg: 72, last: 75),
+            makeItem(metric: "relative_humidity", unit: "%", count: 30, avg: 50, last: 49),
+            makeItem(metric: "pressure_hpa", unit: "hPa", count: 5, avg: 1013, last: 1012),
+        ]))
+        let viewModel = makeViewModel(dailyAPI: api, now: { instant })
+
+        viewModel.reload()
+
+        XCTAssertEqual(api.requests.count, 1)
+        XCTAssertEqual(api.requests[0].scope, .account)
+        XCTAssertNil(api.requests[0].householdID)
+        XCTAssertEqual(api.requests[0].date, "2026-11-30")
+        XCTAssertEqual(api.requests[0].timeZone, "Asia/Shanghai")
+
+        XCTAssertTrue(viewModel.hasDailyReadings)
+        XCTAssertEqual(viewModel.dailyTotalCount, 75)
+        XCTAssertEqual(viewModel.dailyMetricCount, 4)
+        XCTAssertEqual(
+            viewModel.dailyHighlights.map(\.metric),
+            ["heart_rate", "relative_humidity", "temperature_celsius"],
+            "按条数降序、同条数按指标名升序，最多 3 项"
+        )
+    }
+
+    func testHomeHidesDailyWhenEmptyOrFailed() throws {
+        let instant = try XCTUnwrap(SyncDateCodec.parse("2026-11-30T02:00:00Z"))
+        let emptyAPI = FakeDailyReadingsAPI()
+        emptyAPI.result = .success(makeSummary(items: []))
+        let emptyViewModel = makeViewModel(dailyAPI: emptyAPI, now: { instant })
+        emptyViewModel.reload()
+        XCTAssertFalse(emptyViewModel.hasDailyReadings, "空 items 不展示假 0")
+        XCTAssertNil(emptyViewModel.dailySummary)
+
+        let failingAPI = FakeDailyReadingsAPI()
+        failingAPI.result = .failure(.network("offline"))
+        let failingViewModel = makeViewModel(dailyAPI: failingAPI, now: { instant })
+        failingViewModel.reload()
+        XCTAssertFalse(failingViewModel.hasDailyReadings, "查询失败不展示假 0 / 空态")
+    }
+
+    func testHomeThrottlesDailyRequestsForSuccessAndFailureLifetimes() throws {
+        var current = try XCTUnwrap(SyncDateCodec.parse("2026-11-30T02:00:00Z"))
+        let api = FakeDailyReadingsAPI()
+        api.result = .success(makeSummary(items: [makeItem(metric: "heart_rate", count: 1)]))
+        let viewModel = makeViewModel(dailyAPI: api, now: { current })
+
+        viewModel.reload()
+        XCTAssertEqual(api.requests.count, 1)
+
+        current = current.addingTimeInterval(30)
+        viewModel.reload()
+        XCTAssertEqual(api.requests.count, 1, "成功后 60s 内不重复请求")
+
+        current = current.addingTimeInterval(31)
+        viewModel.reload()
+        XCTAssertEqual(api.requests.count, 2, "60s 后重新请求")
+
+        api.result = .failure(.network("offline"))
+        current = current.addingTimeInterval(61)
+        viewModel.reload()
+        XCTAssertEqual(api.requests.count, 3)
+
+        current = current.addingTimeInterval(10)
+        viewModel.reload()
+        XCTAssertEqual(api.requests.count, 3, "失败后 20s 内不重试")
+
+        current = current.addingTimeInterval(11)
+        viewModel.reload()
+        XCTAssertEqual(api.requests.count, 4, "失败 20s 后允许重试")
+    }
+
+    func testHomeSwitchesHouseholdAndDropsLateSummary() throws {
+        let personal = try seedHousehold(name: "我的家", personal: true)
+        let shared = try seedHousehold(name: "共享家", personal: false)
+        metadata.currentHouseholdRemoteID = personal.remoteID
+        let service = makeHouseholdService()
+        let instant = try XCTUnwrap(SyncDateCodec.parse("2026-11-30T02:00:00Z"))
+
+        let api = FakeDailyReadingsAPI()
+        api.defersCompletion = true
+        let viewModel = makeViewModel(dailyAPI: api, householdService: service, now: { instant })
+        viewModel.reload()
+
+        XCTAssertEqual(api.requests.count, 1)
+        XCTAssertEqual(api.requests[0].scope, .household)
+        XCTAssertEqual(api.requests[0].householdID, personal.remoteID)
+
+        viewModel.switchHousehold(localID: shared.id) {}
+
+        XCTAssertEqual(api.requests.count, 2)
+        XCTAssertEqual(api.requests[1].householdID, shared.remoteID)
+        XCTAssertFalse(viewModel.hasDailyReadings, "换家庭先清空旧家庭汇总")
+
+        api.complete(at: 0, with: .success(makeSummary(items: [makeItem(metric: "heart_rate", count: 9)])))
+        XCTAssertFalse(viewModel.hasDailyReadings, "旧家庭迟到回调被丢弃")
+
+        api.complete(at: 1, with: .success(makeSummary(items: [makeItem(metric: "heart_rate", count: 3)])))
+        XCTAssertTrue(viewModel.hasDailyReadings)
+        XCTAssertEqual(viewModel.dailyHighlights.first?.metric, "heart_rate")
+    }
+
+    // MARK: - Helpers
+
+    private func makeClient(_ http: StubHTTPClient) -> ReadingsAPIClient {
+        let tokenStore = InMemoryTokenStore()
+        tokenStore.session = AnonymousSession(userID: "user-1", token: "test-token")
+        return ReadingsAPIClient(
+            configuration: APIConfiguration(baseURL: baseURL),
+            httpClient: http,
+            tokenStore: tokenStore,
+            callbackQueue: callbackQueue
+        )
+    }
+
+    private func waitForDaily(
+        _ call: (@escaping (Result<DailyReadingsSummary, AppError>) -> Void) -> Void
+    ) -> Result<DailyReadingsSummary, AppError> {
+        var captured: Result<DailyReadingsSummary, AppError>?
+        let expectation = expectation(description: "daily readings")
+        call { result in
+            captured = result
+            expectation.fulfill()
+        }
+        wait(for: [expectation], timeout: 3)
+        return captured ?? .failure(.network("no callback"))
+    }
+
+    private func queryItems(of request: HTTPRequest) throws -> [URLQueryItem] {
+        let components = try XCTUnwrap(URLComponents(url: request.url, resolvingAgainstBaseURL: false))
+        return components.queryItems ?? []
+    }
+
+    private func makeViewModel(
+        dailyAPI: DailyReadingsAPIServicing?,
+        householdService: HouseholdService? = nil,
+        now: @escaping () -> Date
+    ) -> HomeDashboardViewModel {
+        let coordinator = RuleAlertCoordinator(settingsStore: settings, notifications: DailyReadingsNoopNotifications())
+        let executor = ScenarioExecutor(
+            dependencies: ScenarioExecutor.Dependencies(
+                bluetooth: FakeBluetoothService(),
+                savedDeviceStore: deviceStore,
+                settingsStore: settings,
+                alertCoordinator: coordinator,
+                syncAction: { completion in completion(.success("")) },
+                now: { Date() }
+            )
+        )
+        return HomeDashboardViewModel(
+            bluetooth: FakeBluetoothService(),
+            savedDeviceStore: deviceStore,
+            recentDeviceStore: RecentDeviceStore(database: database),
+            settingsStore: settings,
+            scanLogStore: ScanLogStore(database: database),
+            readingsStore: ReadingsStore(database: database),
+            scenarioStore: ScenarioStore(database: database),
+            roomStore: roomStore,
+            executor: executor,
+            householdService: householdService,
+            cloudReadings: nil,
+            dailyReadingsAPI: dailyAPI,
+            dailyTimeZone: { TimeZone(identifier: "Asia/Shanghai")! },
+            now: now
+        )
+    }
+
+    private func makeHouseholdService() -> HouseholdService {
+        HouseholdService(
+            api: FakeHouseholdAPI(),
+            tokenStore: StubTokenStore(token: "token-a"),
+            householdStore: householdStore,
+            roomStore: roomStore,
+            deviceStore: deviceStore,
+            pendingStore: DeviceAssignmentPendingStore(database: database),
+            metadataStore: metadata,
+            logStore: ScanLogStore(database: database),
+            now: { Date(timeIntervalSince1970: 1_700_000_000) }
+        )
+    }
+
+    private func seedHousehold(name: String, personal: Bool) throws -> Household {
+        let household = Household(
+            id: UUID(),
+            remoteID: UUID().uuidString.lowercased(),
+            name: name,
+            isPersonal: personal,
+            role: .owner,
+            memberCount: 1,
+            deviceCount: 0,
+            roomCount: 0,
+            createdAt: Date(timeIntervalSince1970: 1_600_000_000),
+            updatedAt: Date(timeIntervalSince1970: 1_600_000_000)
+        )
+        try householdStore.upsert(household)
+        return household
+    }
+
+    private func makeItem(
+        metric: String,
+        unit: String = "bpm",
+        count: Int,
+        deviceCount: Int = 1,
+        avg: Double? = nil,
+        last: Double? = nil
+    ) -> DailyMetricSummary {
+        DailyMetricSummary(
+            metric: metric,
+            unit: unit,
+            count: count,
+            deviceCount: deviceCount,
+            minValue: nil,
+            maxValue: nil,
+            avg: avg,
+            last: last,
+            lastAt: nil
+        )
+    }
+
+    private func makeSummary(
+        items: [DailyMetricSummary],
+        scope: DailyReadingsScope = .account,
+        householdID: String? = nil
+    ) -> DailyReadingsSummary {
+        DailyReadingsSummary(
+            scope: scope,
+            householdID: householdID,
+            date: "2026-11-30",
+            timezone: "Asia/Shanghai",
+            windowStart: SyncDateCodec.parse("2026-11-29T16:00:00Z"),
+            windowEnd: SyncDateCodec.parse("2026-11-30T16:00:00Z"),
+            items: items
+        )
+    }
+}
+
+private final class FakeDailyReadingsAPI: DailyReadingsAPIServicing {
+    struct Request: Equatable {
+        let scope: DailyReadingsScope
+        let householdID: String?
+        let date: String
+        let timeZone: String
+        let metric: String?
+    }
+
+    var result: Result<DailyReadingsSummary, AppError> = .failure(.network("stub"))
+    var defersCompletion = false
+    private(set) var requests: [Request] = []
+    private var pending: [(Result<DailyReadingsSummary, AppError>) -> Void] = []
+
+    func fetchDailyReadings(
+        scope: DailyReadingsScope,
+        householdID: String?,
+        date: String,
+        timeZone: String,
+        metric: String?,
+        completion: @escaping (Result<DailyReadingsSummary, AppError>) -> Void
+    ) {
+        requests.append(Request(scope: scope, householdID: householdID, date: date, timeZone: timeZone, metric: metric))
+        if defersCompletion {
+            pending.append(completion)
+        } else {
+            completion(result)
+        }
+    }
+
+    func complete(at index: Int, with result: Result<DailyReadingsSummary, AppError>) {
+        pending[index](result)
+    }
+}
+
+private final class DailyReadingsNoopNotifications: LocalNotificationServing {
+    func authorizationStatus(completion: @escaping (UNAuthorizationStatus) -> Void) {
+        completion(.denied)
+    }
+
+    func requestAuthorizationIfNeeded(completion: @escaping (Bool) -> Void) {
+        completion(false)
+    }
+
+    func schedule(event: RuleTriggerEvent, completion: ((Error?) -> Void)?) {
+        completion?(nil)
+    }
+}

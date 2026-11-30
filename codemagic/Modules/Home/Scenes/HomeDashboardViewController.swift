@@ -6,6 +6,7 @@ final class HomeDashboardViewController: UIViewController {
 
     private enum Section: Equatable {
         case alert
+        case daily
         case scenarios
         case scenarioEmpty
         case roomsEmpty
@@ -174,6 +175,7 @@ final class HomeDashboardViewController: UIViewController {
         collectionView.register(DeviceCardCell.self, forCellWithReuseIdentifier: DeviceCardCell.reuseIdentifier)
         collectionView.register(QuickScenarioCell.self, forCellWithReuseIdentifier: QuickScenarioCell.reuseIdentifier)
         collectionView.register(HomeAlertCell.self, forCellWithReuseIdentifier: HomeAlertCell.reuseIdentifier)
+        collectionView.register(DailyReadingsCell.self, forCellWithReuseIdentifier: DailyReadingsCell.reuseIdentifier)
         collectionView.register(HomeEmptyCell.self, forCellWithReuseIdentifier: HomeEmptyCell.reuseIdentifier)
         collectionView.register(HomeErrorCell.self, forCellWithReuseIdentifier: HomeErrorCell.reuseIdentifier)
         collectionView.register(
@@ -346,6 +348,22 @@ final class HomeDashboardViewController: UIViewController {
             )
             return layoutSection
 
+        case .daily:
+            // 卡片行数随指标条数变化（最多 3 项），交给自适配高度，AX 档不裁切。
+            let height: NSCollectionLayoutDimension = .estimated(150)
+            let item = NSCollectionLayoutItem(
+                layoutSize: NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: height)
+            )
+            let group = NSCollectionLayoutGroup.vertical(
+                layoutSize: NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: height),
+                subitems: [item]
+            )
+            let layoutSection = NSCollectionLayoutSection(group: group)
+            layoutSection.contentInsets = NSDirectionalEdgeInsets(
+                top: Layout.space8, leading: Layout.pageMargin, bottom: 0, trailing: Layout.pageMargin
+            )
+            return layoutSection
+
         case .scenarios, .scenarioEmpty:
             let base: CGFloat = section == .scenarios ? 124 : 200
             // 空态卡常规字号下也按内容自适配：200pt 装不下「图标 + 标题 + 两行说明 + 按钮」的 228pt，
@@ -496,7 +514,11 @@ final class HomeDashboardViewController: UIViewController {
         if let error = viewModel.lastError {
             return [.error(message: error.localizedDescription)]
         }
+        // 今日读数只有服务端确认非空才出现；空态 / 失败不占位。
         var result: [Section] = [.alert]
+        if viewModel.hasDailyReadings {
+            result.append(.daily)
+        }
         if viewModel.scenarios.isEmpty {
             result.append(.scenarioEmpty)
         } else {
@@ -822,7 +844,7 @@ extension HomeDashboardViewController: UICollectionViewDataSource {
 
     func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
         switch sections[section] {
-        case .alert, .scenarioEmpty, .roomsEmpty, .roomEmpty, .devicesEmpty, .error:
+        case .alert, .daily, .scenarioEmpty, .roomsEmpty, .roomEmpty, .devicesEmpty, .error:
             return 1
         case .scenarios:
             return viewModel.quickScenarios.count
@@ -846,6 +868,18 @@ extension HomeDashboardViewController: UICollectionViewDataSource {
             ) { [weak self] in
                 self?.openAlertCenter()
             }
+            return cell
+
+        case .daily:
+            guard let cell = collectionView.dequeueReusableCell(
+                withReuseIdentifier: DailyReadingsCell.reuseIdentifier,
+                for: indexPath
+            ) as? DailyReadingsCell else { return UICollectionViewCell() }
+            cell.configure(
+                totalCount: viewModel.dailyTotalCount,
+                metricCount: viewModel.dailyMetricCount,
+                highlights: viewModel.dailyHighlights
+            )
             return cell
 
         case .scenarios:

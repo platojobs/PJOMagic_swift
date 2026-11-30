@@ -13,6 +13,9 @@ final class HomeDashboardViewModel {
     private(set) var isLoading = false
     private(set) var households: [Household] = []
     private(set) var currentHousehold: Household?
+    /// 今日读数汇总：服务端确认非空才展示；失败或空态保持 nil，不显示假 0。
+    private(set) var dailySummary: DailyReadingsSummary?
+    private(set) var isDailyLoading = false
 
     var onChange: (() -> Void)?
     /// 解绑结果：界面据此提示「已解绑」或「待解绑，联网后自动重试」。
@@ -32,10 +35,16 @@ final class HomeDashboardViewModel {
     private let householdService: HouseholdService?
     private let deviceUnbinder: DeviceUnbindServicing?
     private let cloudReadings: CloudLatestReadingsProviding?
+    private let dailyReadingsAPI: DailyReadingsAPIServicing?
+    private let dailyTimeZone: () -> TimeZone
     private let now: () -> Date
     private var recentRSSI: [UUID: Int] = [:]
     private var latestReadings: [UUID: DeviceReading] = [:]
     private var cloudStates: [UUID: CloudLatestReadingState] = [:]
+    private var dailyContextKey: String?
+    private var dailyLastAttemptAt: Date?
+    private var dailyLastSucceeded = false
+    private var dailyGeneration = 0
 
     init(
         bluetooth: BluetoothServicing,
@@ -50,6 +59,8 @@ final class HomeDashboardViewModel {
         householdService: HouseholdService? = nil,
         deviceUnbinder: DeviceUnbindServicing? = nil,
         cloudReadings: CloudLatestReadingsProviding? = nil,
+        dailyReadingsAPI: DailyReadingsAPIServicing? = nil,
+        dailyTimeZone: @escaping () -> TimeZone = { .current },
         now: @escaping () -> Date = Date.init
     ) {
         self.bluetooth = bluetooth
@@ -64,6 +75,8 @@ final class HomeDashboardViewModel {
         self.householdService = householdService
         self.deviceUnbinder = deviceUnbinder
         self.cloudReadings = cloudReadings
+        self.dailyReadingsAPI = dailyReadingsAPI
+        self.dailyTimeZone = dailyTimeZone
         self.now = now
         self.sort = settingsStore.deviceSort
     }
@@ -96,8 +109,9 @@ final class HomeDashboardViewModel {
         } catch {
             lastError = .database(L10n.f("home.loadFailed", String(describing: error)))
         }
-        onChange?()
         requestCloudReadings()
+        requestDailyReadings()
+        onChange?()
     }
 
     // MARK: - 告警摘要
@@ -112,6 +126,34 @@ final class HomeDashboardViewModel {
 
     var alertSummaryKind: StatusChipView.Kind {
         todayAlertCount > 0 ? .warning : .success
+    }
+
+    // MARK: - 今日读数
+
+    /// 服务端确认当天有读数才展示；空 items / 查询失败都隐藏，不显示假 0。
+    var hasDailyReadings: Bool {
+        guard let items = dailySummary?.items else { return false }
+        return !items.isEmpty
+    }
+
+    var dailyTotalCount: Int {
+        dailySummary?.items.reduce(0) { $0 + $1.count } ?? 0
+    }
+
+    /// `(metric, unit)` 分组数；不同单位不合并，因此按分组数展示。
+    var dailyMetricCount: Int {
+        dailySummary?.items.count ?? 0
+    }
+
+    /// 首页最多展示 3 项：条数多的优先，同条数按指标名升序，保证顺序稳定。
+    var dailyHighlights: [DailyMetricSummary] {
+        guard let items = dailySummary?.items else { return [] }
+        let sorted = items.sorted { lhs, rhs in
+            if lhs.count != rhs.count { return lhs.count > rhs.count }
+            if lhs.metric != rhs.metric { return lhs.metric < rhs.metric }
+            return lhs.unit < rhs.unit
+        }
+        return Array(sorted.prefix(3))
     }
 
     // MARK: - 场景
@@ -491,6 +533,69 @@ final class HomeDashboardViewModel {
     }
 
     // MARK: - Private
+
+    /// 今日读数：按当前家庭选择口径，成功 60s / 失败 20s 内同上下文不重复请求。
+    ///
+    /// 换家庭 / 跨天 / 换时区会清空旧汇总，并用 generation 丢弃迟到回调；
+    /// 失败保留同上下文上一次成功数据，空 items 不展示。
+    private func requestDailyReadings() {
+        guard let dailyReadingsAPI else { return }
+        let scope: DailyReadingsScope
+        let householdID: String?
+        if let current = currentHousehold {
+            scope = .household
+            householdID = current.remoteID
+        } else {
+            scope = .account
+            householdID = nil
+        }
+        // 家庭口径必须带 householdId；远端 id 缺失时保持不请求，不猜测家庭。
+        if scope == .household, householdID?.isEmpty != false { return }
+
+        let timeZone = dailyTimeZone()
+        let timestamp = now()
+        let date = DailyReadingsDay.string(for: timestamp, timeZone: timeZone)
+        let contextKey = "\(scope.rawValue)|\(householdID ?? "")|\(date)|\(timeZone.identifier)"
+
+        if contextKey != dailyContextKey {
+            dailyContextKey = contextKey
+            dailySummary = nil
+            dailyLastAttemptAt = nil
+            dailyLastSucceeded = false
+            isDailyLoading = false
+            dailyGeneration += 1
+        }
+
+        if isDailyLoading { return }
+        if let last = dailyLastAttemptAt {
+            let lifetime = dailyLastSucceeded ? 60.0 : 20.0
+            if timestamp.timeIntervalSince(last) < lifetime { return }
+        }
+
+        isDailyLoading = true
+        dailyLastAttemptAt = timestamp
+        dailyGeneration += 1
+        let generation = dailyGeneration
+        dailyReadingsAPI.fetchDailyReadings(
+            scope: scope,
+            householdID: householdID,
+            date: date,
+            timeZone: timeZone.identifier,
+            metric: nil
+        ) { [weak self] result in
+            guard let self, generation == self.dailyGeneration else { return }
+            self.isDailyLoading = false
+            switch result {
+            case .success(let summary):
+                self.dailyLastSucceeded = true
+                self.dailySummary = summary.items.isEmpty ? nil : summary
+            case .failure:
+                // 失败不等于当天没有读数：保留同上下文上一次成功数据，不展示 0。
+                self.dailyLastSucceeded = false
+            }
+            self.onChange?()
+        }
+    }
 
     /// 本机没有读数的设备补查云端最近读数；失败只记录状态，不当作离线。
     ///

@@ -71,6 +71,21 @@ extension ReadingsAPIServicing {
     }
 }
 
+/// 每日读数汇总接口：账号 / 家庭口径互斥，供首页「今日读数」使用。
+///
+/// 独立于 `ReadingsAPIServicing`，避免只为新增一个端点就要求所有设备读数 fake 实现它；
+/// `ReadingsAPIClient` 同时实现两者，降级实现保持不实现，首页据此隐藏区块。
+protocol DailyReadingsAPIServicing {
+    func fetchDailyReadings(
+        scope: DailyReadingsScope,
+        householdID: String?,
+        date: String,
+        timeZone: String,
+        metric: String?,
+        completion: @escaping (Result<DailyReadingsSummary, AppError>) -> Void
+    )
+}
+
 /// `GET /api/v1/my/devices/{platform}/{externalId}/readings` 与 `.../readings/summary`。
 final class ReadingsAPIClient: ReadingsAPIServicing {
     private let configuration: APIConfiguration
@@ -276,6 +291,37 @@ final class ReadingsAPIClient: ReadingsAPIServicing {
                 message = (try? container.decodeIfPresent(String.self, forKey: .message)) ?? ""
             }
         }
+    }
+}
+
+extension ReadingsAPIClient: DailyReadingsAPIServicing {
+    /// `GET /api/v1/my/readings/daily`。
+    ///
+    /// `scope=account` 禁止携带 `householdId`；`scope=household` 必须携带。
+    /// 家庭口径缺少远端家庭 id 时不发请求，避免 400，也不猜测家庭。
+    func fetchDailyReadings(
+        scope: DailyReadingsScope,
+        householdID: String?,
+        date: String,
+        timeZone: String,
+        metric: String? = nil,
+        completion: @escaping (Result<DailyReadingsSummary, AppError>) -> Void
+    ) {
+        var queryItems = [URLQueryItem(name: "scope", value: scope.rawValue)]
+        if scope == .household, let householdID, !householdID.isEmpty {
+            queryItems.append(URLQueryItem(name: "householdId", value: householdID))
+        }
+        queryItems.append(URLQueryItem(name: "date", value: date))
+        queryItems.append(URLQueryItem(name: "tz", value: timeZone))
+        if let metric, !metric.isEmpty {
+            queryItems.append(URLQueryItem(name: "metric", value: metric))
+        }
+        send(
+            path: "api/v1/my/readings/daily",
+            queryItems: queryItems,
+            as: DailyReadingsSummary.self,
+            completion: completion
+        )
     }
 }
 
