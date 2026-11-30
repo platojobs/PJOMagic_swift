@@ -191,6 +191,84 @@ final class DailyReadingsTests: XCTestCase {
         )
     }
 
+    func testDailyCardExpandsAllMetricsAndCollapses() throws {
+        let instant = try XCTUnwrap(SyncDateCodec.parse("2026-11-30T02:00:00Z"))
+        let api = FakeDailyReadingsAPI()
+        api.result = .success(makeSummary(items: [
+            makeItem(metric: "heart_rate", count: 50),
+            makeItem(metric: "relative_humidity", unit: "%", count: 40),
+            makeItem(metric: "temperature_celsius", unit: "celsius", count: 30),
+            makeItem(metric: "pressure_hpa", unit: "hPa", count: 20),
+            makeItem(metric: "blood_oxygen", unit: "%", count: 10),
+        ]))
+        let viewModel = makeViewModel(dailyAPI: api, now: { instant })
+
+        viewModel.reload()
+
+        XCTAssertTrue(viewModel.hasDailyReadings)
+        XCTAssertTrue(viewModel.showsDailyExpand, "超过 3 项才显示展开控件")
+        XCTAssertEqual(viewModel.dailyVisibleItems.count, 3, "默认收起只展示 3 项")
+        XCTAssertEqual(viewModel.dailyVisibleItems.map(\.count), [50, 40, 30])
+
+        viewModel.toggleDailyExpanded()
+        XCTAssertTrue(viewModel.isDailyExpanded)
+        XCTAssertEqual(
+            viewModel.dailyVisibleItems.map(\.metric),
+            ["heart_rate", "relative_humidity", "temperature_celsius", "pressure_hpa", "blood_oxygen"],
+            "展开后按条数降序展示全部指标"
+        )
+        XCTAssertEqual(viewModel.dailyHighlights.count, 5, "旧入口同步返回全部可见项")
+
+        viewModel.toggleDailyExpanded()
+        XCTAssertFalse(viewModel.isDailyExpanded)
+        XCTAssertEqual(viewModel.dailyVisibleItems.count, 3)
+    }
+
+    func testDailyExpandControlHiddenForThreeOrFewerItems() throws {
+        let instant = try XCTUnwrap(SyncDateCodec.parse("2026-11-30T02:00:00Z"))
+        let api = FakeDailyReadingsAPI()
+        api.result = .success(makeSummary(items: [
+            makeItem(metric: "heart_rate", count: 3),
+            makeItem(metric: "relative_humidity", unit: "%", count: 2),
+            makeItem(metric: "temperature_celsius", unit: "celsius", count: 1),
+        ]))
+        let viewModel = makeViewModel(dailyAPI: api, now: { instant })
+
+        viewModel.reload()
+
+        XCTAssertFalse(viewModel.showsDailyExpand, "≤3 项不增加展开控件")
+        viewModel.toggleDailyExpanded()
+        XCTAssertFalse(viewModel.isDailyExpanded, "无展开控件时切换不生效")
+        XCTAssertEqual(viewModel.dailyVisibleItems.count, 3)
+    }
+
+    func testDailyExpansionResetsWhenHouseholdChanges() throws {
+        let personal = try seedHousehold(name: "我的家", personal: true)
+        let shared = try seedHousehold(name: "共享家", personal: false)
+        metadata.currentHouseholdRemoteID = personal.remoteID
+        let instant = try XCTUnwrap(SyncDateCodec.parse("2026-11-30T02:00:00Z"))
+        let api = FakeDailyReadingsAPI()
+        api.result = .success(makeSummary(items: [
+            makeItem(metric: "heart_rate", count: 5),
+            makeItem(metric: "relative_humidity", unit: "%", count: 4),
+            makeItem(metric: "temperature_celsius", unit: "celsius", count: 3),
+            makeItem(metric: "pressure_hpa", unit: "hPa", count: 2),
+        ]))
+        let viewModel = makeViewModel(
+            dailyAPI: api,
+            householdService: makeHouseholdService(),
+            now: { instant }
+        )
+
+        viewModel.reload()
+        viewModel.toggleDailyExpanded()
+        XCTAssertTrue(viewModel.isDailyExpanded)
+
+        viewModel.switchHousehold(localID: shared.id) {}
+
+        XCTAssertFalse(viewModel.isDailyExpanded, "换家庭先收起，避免沿用旧家庭展开态")
+    }
+
     func testHomeHidesDailyWhenEmptyOrFailed() throws {
         let instant = try XCTUnwrap(SyncDateCodec.parse("2026-11-30T02:00:00Z"))
         let emptyAPI = FakeDailyReadingsAPI()

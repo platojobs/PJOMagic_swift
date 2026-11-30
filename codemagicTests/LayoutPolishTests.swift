@@ -111,6 +111,55 @@ final class LayoutPolishTests: XCTestCase {
         }
     }
 
+    /// 今日读数卡展开 5 项：常规 / AX5 下都按内容撑开，新增的「收起」控件与各指标行不被裁切。
+    func testExpandedDailyReadingsCardSelfSizesWithFiveRows() throws {
+        for category in [UIContentSizeCategory.large, .accessibilityExtraExtraExtraLarge] {
+            let (_, host) = try makeHost(category: category)
+            let cell = DailyReadingsCell(frame: .zero)
+            host.view.addSubview(cell)
+            cell.configure(
+                totalCount: 120,
+                metricCount: 5,
+                highlights: [
+                    DailyMetricSummary(
+                        metric: "heart_rate", unit: "bpm", count: 40, deviceCount: 2,
+                        minValue: 62, maxValue: 98, avg: 73.5, last: 72
+                    ),
+                    DailyMetricSummary(
+                        metric: "relative_humidity", unit: "%", count: 30, deviceCount: 2,
+                        minValue: 41.5, maxValue: 63.2, avg: 51.4, last: 49.8
+                    ),
+                    DailyMetricSummary(
+                        metric: "temperature_celsius", unit: "celsius", count: 25, deviceCount: 2,
+                        minValue: 18.2, maxValue: 26.7, avg: 22.9, last: 23.1
+                    ),
+                    DailyMetricSummary(
+                        metric: "pressure_hpa", unit: "hPa", count: 15, deviceCount: 1,
+                        minValue: 1008, maxValue: 1020, avg: 1013.2, last: 1012
+                    ),
+                    DailyMetricSummary(
+                        metric: "blood_oxygen", unit: "%", count: 10, deviceCount: 1,
+                        minValue: 94, maxValue: 99, avg: 97.2, last: 98
+                    ),
+                ],
+                showsExpand: true,
+                isExpanded: true,
+                onToggle: {}
+            )
+            let width: CGFloat = 361
+            let fitting = cell.systemLayoutSizeFitting(
+                CGSize(width: width, height: UIView.layoutFittingCompressedSize.height),
+                withHorizontalFittingPriority: .required,
+                verticalFittingPriority: .fittingSizeLevel
+            )
+            cell.frame = CGRect(x: 0, y: 0, width: width, height: fitting.height)
+            cell.layoutIfNeeded()
+
+            assertNoVerticalClipping(in: cell, width: width)
+            XCTAssertGreaterThanOrEqual(fitting.height, 220, "\(category.rawValue) 展开 5 项未按内容撑开")
+        }
+    }
+
     /// 分区头：常规字号 40pt；AX5 下 callout 行高约 51pt，旧实现固定 40pt 会切掉上下各 5.7pt。
     func testSectionHeaderGrowsInsteadOfClippingAtAccessibilitySizes() throws {
         for category in [UIContentSizeCategory.large, .accessibilityExtraExtraExtraLarge] {

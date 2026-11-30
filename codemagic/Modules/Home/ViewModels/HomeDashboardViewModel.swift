@@ -16,6 +16,8 @@ final class HomeDashboardViewModel {
     /// 今日读数汇总：服务端确认非空才展示；失败或空态保持 nil，不显示假 0。
     private(set) var dailySummary: DailyReadingsSummary?
     private(set) var isDailyLoading = false
+    /// 今日读数是否展开显示全部指标；默认只展示条数最多的 3 项。
+    private(set) var isDailyExpanded = false
 
     var onChange: (() -> Void)?
     /// 解绑结果：界面据此提示「已解绑」或「待解绑，联网后自动重试」。
@@ -145,15 +147,31 @@ final class HomeDashboardViewModel {
         dailySummary?.items.count ?? 0
     }
 
-    /// 首页最多展示 3 项：条数多的优先，同条数按指标名升序，保证顺序稳定。
-    var dailyHighlights: [DailyMetricSummary] {
+    /// 首页默认展示 3 项：条数多的优先，同条数按指标名升序，保证顺序稳定。
+    var dailyHighlights: [DailyMetricSummary] { dailyVisibleItems }
+
+    /// 当前应展示的指标：收起时最多 3 项，展开时展示全部。
+    var dailyVisibleItems: [DailyMetricSummary] {
+        let items = sortedDailyItems
+        return isDailyExpanded ? items : Array(items.prefix(3))
+    }
+
+    /// 超过 3 项才出现「查看全部」控件；≤3 项不增加多余操作。
+    var showsDailyExpand: Bool { sortedDailyItems.count > 3 }
+
+    func toggleDailyExpanded() {
+        guard showsDailyExpand else { return }
+        isDailyExpanded.toggle()
+        onChange?()
+    }
+
+    private var sortedDailyItems: [DailyMetricSummary] {
         guard let items = dailySummary?.items else { return [] }
-        let sorted = items.sorted { lhs, rhs in
+        return items.sorted { lhs, rhs in
             if lhs.count != rhs.count { return lhs.count > rhs.count }
             if lhs.metric != rhs.metric { return lhs.metric < rhs.metric }
             return lhs.unit < rhs.unit
         }
-        return Array(sorted.prefix(3))
     }
 
     // MARK: - 场景
@@ -563,6 +581,7 @@ final class HomeDashboardViewModel {
             dailyLastAttemptAt = nil
             dailyLastSucceeded = false
             isDailyLoading = false
+            isDailyExpanded = false
             dailyGeneration += 1
         }
 
@@ -589,6 +608,9 @@ final class HomeDashboardViewModel {
             case .success(let summary):
                 self.dailyLastSucceeded = true
                 self.dailySummary = summary.items.isEmpty ? nil : summary
+                if summary.items.count <= 3 {
+                    self.isDailyExpanded = false
+                }
             case .failure:
                 // 失败不等于当天没有读数：保留同上下文上一次成功数据，不展示 0。
                 self.dailyLastSucceeded = false

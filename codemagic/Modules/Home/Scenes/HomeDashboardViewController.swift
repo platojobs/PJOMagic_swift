@@ -878,7 +878,10 @@ extension HomeDashboardViewController: UICollectionViewDataSource {
             cell.configure(
                 totalCount: viewModel.dailyTotalCount,
                 metricCount: viewModel.dailyMetricCount,
-                highlights: viewModel.dailyHighlights
+                highlights: viewModel.dailyVisibleItems,
+                showsExpand: viewModel.showsDailyExpand,
+                isExpanded: viewModel.isDailyExpanded,
+                onToggle: { [weak self] in self?.viewModel.toggleDailyExpanded() }
             )
             return cell
 

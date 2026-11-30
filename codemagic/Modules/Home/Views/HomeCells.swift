@@ -510,8 +510,12 @@ final class DailyReadingsCell: UICollectionViewCell {
     private let card = AppCardView()
     private let titleLabel = UILabel()
     private let summaryLabel = UILabel()
+    private let toggleButton = UIButton(type: .system)
+    private let headerStack = UIStackView()
+    private let headerSpacer = UIView()
     private let rowsStack = UIStackView()
     private var rowViews: [DailyReadingsRowView] = []
+    private var onToggle: (() -> Void)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -536,10 +540,25 @@ final class DailyReadingsCell: UICollectionViewCell {
         summaryLabel.lineBreakMode = .byWordWrapping
         summaryLabel.lineBreakStrategy = .pushOut
 
+        toggleButton.titleLabel?.applyFont(AppText.caption.font(weight: .medium))
+        toggleButton.setTitleColor(Palette.primaryText, for: .normal)
+        toggleButton.titleLabel?.lineBreakMode = .byWordWrapping
+        toggleButton.titleLabel?.numberOfLines = 0
+        toggleButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        toggleButton.addTarget(self, action: #selector(handleToggle), for: .touchUpInside)
+
+        headerSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        headerStack.axis = .horizontal
+        headerStack.spacing = Layout.space8
+        headerStack.alignment = .firstBaseline
+        headerStack.addArrangedSubview(titleLabel)
+        headerStack.addArrangedSubview(headerSpacer)
+        headerStack.addArrangedSubview(toggleButton)
+
         rowsStack.axis = .vertical
         rowsStack.spacing = Layout.space8
 
-        let stack = UIStackView(arrangedSubviews: [titleLabel, summaryLabel, rowsStack])
+        let stack = UIStackView(arrangedSubviews: [headerStack, summaryLabel, rowsStack])
         stack.axis = .vertical
         stack.spacing = Layout.space8
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -565,9 +584,27 @@ final class DailyReadingsCell: UICollectionViewCell {
         applyArrangement()
     }
 
-    func configure(totalCount: Int, metricCount: Int, highlights: [DailyMetricSummary]) {
+    func configure(
+        totalCount: Int,
+        metricCount: Int,
+        highlights: [DailyMetricSummary],
+        showsExpand: Bool = false,
+        isExpanded: Bool = false,
+        onToggle: (() -> Void)? = nil
+    ) {
         titleLabel.text = L10n.t("home.daily.title")
         summaryLabel.text = L10n.f("home.daily.summary", String(totalCount), String(metricCount))
+        toggleButton.isHidden = !showsExpand
+        // 隐藏时清空标题：既避免被辅助功能 / 布局检查当作可见文本，也不留下无效按钮。
+        toggleButton.setTitle(
+            showsExpand
+                ? (isExpanded
+                    ? L10n.t("home.daily.collapse")
+                    : L10n.f("home.daily.expand", String(metricCount)))
+                : nil,
+            for: .normal
+        )
+        self.onToggle = onToggle
         rowsStack.arrangedSubviews.forEach {
             rowsStack.removeArrangedSubview($0)
             $0.removeFromSuperview()
@@ -589,7 +626,14 @@ final class DailyReadingsCell: UICollectionViewCell {
     /// 常规字号指标名 / 条数一行、均值 / 最新值另起一行；AX 档指标名与条数也改为竖排，均不横向挤压。
     private func applyArrangement() {
         let isAccessibility = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+        headerStack.axis = isAccessibility ? .vertical : .horizontal
+        headerStack.alignment = isAccessibility ? .leading : .firstBaseline
+        headerSpacer.isHidden = isAccessibility
         rowViews.forEach { $0.applyArrangement(isAccessibility: isAccessibility) }
+    }
+
+    @objc private func handleToggle() {
+        onToggle?()
     }
 }
 
