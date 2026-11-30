@@ -9,6 +9,8 @@ protocol BluetoothServicing: AnyObject {
     var connectionHandler: ((BluetoothConnectionEvent) -> Void)? { get set }
     /// notify 特征原始数据回调；解析与存储由上层完成。
     var readingHandler: ((BluetoothReadingSample) -> Void)? { get set }
+    /// 实况 GATT 服务发现回调：每次发现新服务 / 特征都推送当前设备的完整拓扑，回调在主线程。
+    var gattTopologyHandler: ((UUID, [GattServiceInfo]) -> Void)? { get set }
 
     /// 显式激活：首次调用才会创建 `CBCentralManager` 并触发系统蓝牙授权框。
     /// 用于首启引导「先说明后申请」；查看授权状态不需要激活。
@@ -21,6 +23,12 @@ protocol BluetoothServicing: AnyObject {
     /// 连接后订阅心率 / 电池 / 温度 / Nordic UART TX（0x2A37 / 0x2A19 / 0x2A6E / 6E400003…）。
     func startReading(peripheralID: UUID)
     func stopReading(peripheralID: UUID)
+    /// 读取任意可读特征；回调在主线程。未连接 / 特征不可读 / 外设找不到时立即失败。
+    func readCharacteristic(
+        peripheralID: UUID,
+        characteristicUUID: String,
+        completion: @escaping (Result<Data, GattReadError>) -> Void
+    )
     /// 当前已连接外设数量，用于「我的」页展示后台采集状态。
     var connectedPeripheralCount: Int { get }
     /// 指定外设是否已连接；场景执行前用于判断「重复连接 / 未连接」。
@@ -44,6 +52,7 @@ final class CoreBluetoothService: NSObject, BluetoothServicing {
     var discoveryHandler: ((ScannedDevice) -> Void)?
     var connectionHandler: ((BluetoothConnectionEvent) -> Void)?
     var readingHandler: ((BluetoothReadingSample) -> Void)?
+    var gattTopologyHandler: ((UUID, [GattServiceInfo]) -> Void)?
 
     // MARK: - State
 
@@ -67,6 +76,12 @@ final class CoreBluetoothService: NSObject, BluetoothServicing {
     private var readCharacteristics: Set<CBUUID> = []
     /// 每个外设同一时间只挂一个 RSSI 读取请求，避免轮询重叠时回调悬挂。
     private var rssiCompletions: [UUID: (Result<Int, Error>) -> Void] = [:]
+    /// 实况 GATT 拓扑缓存；按服务发现顺序展示，断开 / 停止读取即清空。
+    private var gattServicesByID: [CBUUID: GattServiceInfo] = [:]
+    private var gattServiceOrder: [CBUUID] = []
+    private var gattCharacteristics: [String: CBCharacteristic] = [:]
+    /// 手动读取请求按归一化特征 UUID 匹配回调，同一特征只保留一个在途请求。
+    private var gattReadCompletions: [String: (Result<Data, GattReadError>) -> Void] = [:]
 
     // MARK: - Init
 
@@ -196,6 +211,7 @@ final class CoreBluetoothService: NSObject, BluetoothServicing {
     /// 使用 `retrieveConnectedPeripherals` 兜底覆盖本次进程未在扫描表中、但系统仍保持链路的外设。
     func disconnectAll() {
         readingPeripheralID = nil
+        resetGattState()
         var targets: [UUID: CBPeripheral] = discoveredPeripherals
         if let centralManager, centralManager.state == .poweredOn {
             for peripheral in centralManager.retrieveConnectedPeripherals(withServices: []) {
@@ -208,6 +224,9 @@ final class CoreBluetoothService: NSObject, BluetoothServicing {
     }
 
     func startReading(peripheralID: UUID) {
+        if readingPeripheralID != peripheralID {
+            resetGattState()
+        }
         readingPeripheralID = peripheralID
         guard let peripheral = peripheral(for: peripheralID), peripheral.state == .connected else {
             // 尚未连接：didConnect 后统一开始服务发现。
@@ -229,9 +248,67 @@ final class CoreBluetoothService: NSObject, BluetoothServicing {
         }
         notifiedCharacteristics.removeAll()
         readCharacteristics.removeAll()
+        resetGattState()
+        gattTopologyHandler?(peripheralID, [])
+    }
+
+    func readCharacteristic(
+        peripheralID: UUID,
+        characteristicUUID: String,
+        completion: @escaping (Result<Data, GattReadError>) -> Void
+    ) {
+        guard let peripheral = peripheral(for: peripheralID), peripheral.state == .connected else {
+            completion(.failure(.notConnected))
+            return
+        }
+        let key = GattTopology.normalize(uuid: characteristicUUID)
+        guard let characteristic = characteristic(for: key, on: peripheral) else {
+            completion(.failure(.notFound))
+            return
+        }
+        guard characteristic.properties.contains(.read) else {
+            completion(.failure(.notReadable))
+            return
+        }
+        if let pending = gattReadCompletions.removeValue(forKey: key) {
+            pending(.failure(.superseded))
+        }
+        gattReadCompletions[key] = completion
+        peripheral.delegate = self
+        peripheral.readValue(for: characteristic)
     }
 
     // MARK: - Private
+
+    /// 清空实况拓扑并让在途读取立即失败，避免断开后回调悬挂。
+    private func resetGattState() {
+        gattServicesByID.removeAll()
+        gattServiceOrder.removeAll()
+        gattCharacteristics.removeAll()
+        let pending = gattReadCompletions
+        gattReadCompletions.removeAll()
+        for completion in pending.values {
+            completion(.failure(.notConnected))
+        }
+    }
+
+    private func emitGattTopology(for peripheralID: UUID) {
+        let services = gattServiceOrder.compactMap { gattServicesByID[$0] }
+        gattTopologyHandler?(peripheralID, services)
+    }
+
+    /// 已发现特征优先走缓存；服务刚发现但详情回调尚未到达时回退遍历。
+    private func characteristic(for key: String, on peripheral: CBPeripheral) -> CBCharacteristic? {
+        if let cached = gattCharacteristics[key] { return cached }
+        for service in peripheral.services ?? [] {
+            for characteristic in service.characteristics ?? []
+            where GattTopology.normalize(uuid: characteristic.uuid.uuidString) == key {
+                gattCharacteristics[key] = characteristic
+                return characteristic
+            }
+        }
+        return nil
+    }
 
     private func peripheral(for peripheralID: UUID) -> CBPeripheral? {
         if let discovered = discoveredPeripherals[peripheralID] {
@@ -367,6 +444,8 @@ extension CoreBluetoothService: CBCentralManagerDelegate {
         if peripheral.identifier == readingPeripheralID {
             notifiedCharacteristics.removeAll()
             readCharacteristics.removeAll()
+            resetGattState()
+            gattTopologyHandler?(peripheral.identifier, [])
         }
         connectionHandler?(
             .disconnected(
@@ -405,7 +484,17 @@ extension CoreBluetoothService: CBPeripheralDelegate {
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         guard readingPeripheralID == peripheral.identifier else { return }
         guard error == nil else { return }
-        for service in peripheral.services ?? [] {
+        let services = peripheral.services ?? []
+        gattServiceOrder = services.map(\.uuid)
+        gattServicesByID = [:]
+        for service in services {
+            gattServicesByID[service.uuid] = GattTopology.service(
+                serviceUUID: service.uuid.uuidString,
+                characteristics: []
+            )
+        }
+        emitGattTopology(for: peripheral.identifier)
+        for service in services {
             // 不限定服务 UUID：部分设备把 Nordic UART 放在自定义服务下，
             // 只有特征 UUID 是可靠的。
             peripheral.discoverCharacteristics(nil, for: service)
@@ -419,7 +508,18 @@ extension CoreBluetoothService: CBPeripheralDelegate {
     ) {
         guard readingPeripheralID == peripheral.identifier else { return }
         guard error == nil else { return }
-        for characteristic in service.characteristics ?? [] {
+        let characteristics = service.characteristics ?? []
+        gattServicesByID[service.uuid] = GattTopology.service(
+            serviceUUID: service.uuid.uuidString,
+            characteristics: characteristics.map {
+                (uuid: $0.uuid.uuidString, properties: $0.properties.rawValue)
+            }
+        )
+        for characteristic in characteristics {
+            gattCharacteristics[GattTopology.normalize(uuid: characteristic.uuid.uuidString)] = characteristic
+        }
+        emitGattTopology(for: peripheral.identifier)
+        for characteristic in characteristics {
             guard ReadingCharacteristic.from(uuid: characteristic.uuid) != nil else { continue }
             let properties = characteristic.properties
             if properties.contains(.notify) || properties.contains(.indicate) {
@@ -438,6 +538,17 @@ extension CoreBluetoothService: CBPeripheralDelegate {
         didUpdateValueFor characteristic: CBCharacteristic,
         error: Error?
     ) {
+        let key = GattTopology.normalize(uuid: characteristic.uuid.uuidString)
+        if let completion = gattReadCompletions.removeValue(forKey: key) {
+            if let error {
+                completion(.failure(.failed(
+                    status: (error as NSError).code,
+                    message: error.localizedDescription
+                )))
+            } else {
+                completion(.success(characteristic.value ?? Data()))
+            }
+        }
         guard error == nil,
               let data = characteristic.value,
               let kind = ReadingCharacteristic.from(uuid: characteristic.uuid)

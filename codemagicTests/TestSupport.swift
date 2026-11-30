@@ -31,6 +31,7 @@ final class FakeBluetoothService: BluetoothServicing {
     var discoveryHandler: ((ScannedDevice) -> Void)?
     var connectionHandler: ((BluetoothConnectionEvent) -> Void)?
     var readingHandler: ((BluetoothReadingSample) -> Void)?
+    var gattTopologyHandler: ((UUID, [GattServiceInfo]) -> Void)?
 
     private(set) var authorization: BluetoothAuthorization
     private(set) var startScanningCount = 0
@@ -46,6 +47,11 @@ final class FakeBluetoothService: BluetoothServicing {
     /// 置 true 后 `readRSSI` 先挂起，由测试调用 `completePendingRSSIReads()` 模拟停表后迟到的回调。
     var defersRSSIReads = false
     private var pendingRSSIReads: [UUID: (Result<Int, Error>) -> Void] = [:]
+    /// 实况 GATT 读取请求记录与预设结果；置 `defersGattReads` 可模拟断开后才返回的回调。
+    private(set) var gattReadRequests: [(peripheralID: UUID, characteristicUUID: String)] = []
+    var gattReadResult: Result<Data, GattReadError> = .failure(.notConnected)
+    var defersGattReads = false
+    private var pendingGattReads: [(UUID, String, (Result<Data, GattReadError>) -> Void)] = []
 
     init(state: BluetoothState = .poweredOn, authorization: BluetoothAuthorization = .allowed) {
         self.state = state
@@ -82,6 +88,23 @@ final class FakeBluetoothService: BluetoothServicing {
 
     func stopReading(peripheralID: UUID) {
         stoppedReadingPeripheralIDs.append(peripheralID)
+    }
+
+    func readCharacteristic(
+        peripheralID: UUID,
+        characteristicUUID: String,
+        completion: @escaping (Result<Data, GattReadError>) -> Void
+    ) {
+        gattReadRequests.append((peripheralID, characteristicUUID))
+        guard isConnected(peripheralID: peripheralID) else {
+            completion(.failure(.notConnected))
+            return
+        }
+        guard defersGattReads else {
+            completion(gattReadResult)
+            return
+        }
+        pendingGattReads.append((peripheralID, characteristicUUID, completion))
     }
 
     var connectedPeripheralCount: Int {
@@ -144,6 +167,19 @@ final class FakeBluetoothService: BluetoothServicing {
 
     func emitReading(_ sample: BluetoothReadingSample) {
         readingHandler?(sample)
+    }
+
+    func emitGattTopology(_ peripheralID: UUID, services: [GattServiceInfo]) {
+        gattTopologyHandler?(peripheralID, services)
+    }
+
+    /// 释放挂起的 GATT 读取，用于验证断开后才返回的回调不会写回结果。
+    func completePendingGattReads() {
+        let pending = pendingGattReads
+        pendingGattReads.removeAll()
+        for (_, _, completion) in pending {
+            completion(gattReadResult)
+        }
     }
 }
 
