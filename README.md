@@ -13,12 +13,12 @@
 
 | 项 | 结果 |
 | --- | --- |
-| 版本 | **v0.31.37**（`MARKETING_VERSION 0.31.37`，`CURRENT_PROJECT_VERSION 78`；本地已实现，未推送 / 打 tag） |
-| 本版主题 | 首页今日读数自动刷新与更新时间：页面可见时每 60 秒刷新一次、回前台立即补刷；卡片底部显示「更新于 刚刚 / 3 分钟前」，失败保留上次成功时间与数据 |
+| 版本 | **v0.31.38**（`MARKETING_VERSION 0.31.38`，`CURRENT_PROJECT_VERSION 79`；本地已实现，未推送 / 打 tag） |
+| 本版主题 | 告警中心未读态：上次标记已读后新增的告警显示圆点与「N 条未读」，支持一键全部已读并持久化；首页今日告警口径不变 |
 | 五模块 | 首页 / 智能 / 产品 / 市场 / 我的；设备管理并入首页，规则与场景集中在「智能」 |
-| 核心能力 | BLE 扫描 / 连接 / 多特征读数采集、实况 GATT 服务发现、可读特征读取、可写特征十六进制写入与读写超时复位、服务端类型目录、1h–30d 图表、设备详情最近记录云端回填、首页今日读数（账号 / 家庭口径，可展开全部指标，可见时自动刷新并显示更新时间）、家庭与房间、跨家庭设备迁移、解散家庭、设备基线同步、读数落库即时同步、前台 15 分钟周期同步、本机规则 / 场景备份与合并恢复、服务端场景动作（通知 / 日志 / 标记）、ownerUserId 归属与共享只读、真实解绑与同步、推送注册、标准 GATT 指标（湿度 / 气压 / 体重 / 体脂 / BMI）、中英双语与动态字体 |
-| 单元测试 | **658 个用例，0 失败**（Xcode 27.2 / iPhone 18 Pro 模拟器，`** TEST SUCCEEDED **`；新增更新时间 / 刚刚文案、失败保留成功时间、换家庭清空、刷新方法节流与更新行 AX 布局用例） |
-| e2e | **493 通过 / 0 跳过 / 0 失败**（沿用 v0.31.27 结果；本版只改首页读数卡刷新与时间提示，未改网络契约与写路径，本地无 PJGoIoT / Postgres 故未重跑；上一轮为本地与 CI `PJGoIoT` v0.30.0，fixture；覆盖旧成员定向归属快照、新家庭归属、`updatedAt` / `serverSeq` 推进与 seq 严格单调，即前台周期拉取所走的同一条增量入口） |
+| 核心能力 | BLE 扫描 / 连接 / 多特征读数采集、实况 GATT 服务发现、可读特征读取、可写特征十六进制写入与读写超时复位、服务端类型目录、1h–30d 图表、设备详情最近记录云端回填、首页今日读数（账号 / 家庭口径，可展开全部指标，可见时自动刷新并显示更新时间）、家庭与房间、跨家庭设备迁移、解散家庭、设备基线同步、读数落库即时同步、前台 15 分钟周期同步、本机规则 / 场景备份与合并恢复、服务端场景动作（通知 / 日志 / 标记）、ownerUserId 归属与共享只读、真实解绑与同步、推送注册、标准 GATT 指标（湿度 / 气压 / 体重 / 体脂 / BMI）、告警中心未读与一键已读、中英双语与动态字体 |
+| 单元测试 | **662 个用例，0 失败**（Xcode 27.2 / iPhone 18 Pro 模拟器，`** TEST SUCCEEDED **`；新增首次进入已读基线、跨筛选 / 分页未读计数、标记已读持久化与清空同步已读用例） |
+| e2e | **493 通过 / 0 跳过 / 0 失败**（沿用 v0.31.27 结果；本版只改告警中心本地未读状态，未改网络契约与写路径，本地无 PJGoIoT / Postgres 故未重跑；上一轮为本地与 CI `PJGoIoT` v0.30.0，fixture；覆盖旧成员定向归属快照、新家庭归属、`updatedAt` / `serverSeq` 推进与 seq 严格单调，即前台周期拉取所走的同一条增量入口） |
 | 模拟器构建 | `** BUILD SUCCEEDED **` |
 | CI | 本版尚未推送，运行链接待推送后回填 |
 | 真机 / 签名 | **未验证**：无真机、无 Apple 开发者账号；BLE、后台任务、APNs 需真机自测 |
@@ -33,6 +33,7 @@
 | 页面 | iPhone | 大字号 / 特殊态 |
 | --- | --- | --- |
 | 首页 | [home.png](docs/screenshots/home.png) · [今日读数](docs/screenshots/home-daily.png) · [全部指标](docs/screenshots/home-daily-expand.png) · [更新时间](docs/screenshots/home-daily-updated.png) · [底部](docs/screenshots/home-bottom.png) · [200%](docs/screenshots/home-200.png) | [AX](docs/screenshots/home-ax.png) · [AX 底部](docs/screenshots/home-ax-bottom.png) · [详情 · 实况 GATT](docs/screenshots/device-detail-gatt.png) · [写入确认](docs/screenshots/device-detail-gatt-write.png) · [待解绑](docs/screenshots/device-unbind-pending.png) · [移入家庭](docs/screenshots/move-household.png) · [共享只读](docs/screenshots/shared-readonly.png) |
+| 告警 | [未读与全部已读](docs/screenshots/alerts-unread.png) | — |
 | 产品 | [products.png](docs/screenshots/products.png) · [标准 GATT 指标](docs/screenshots/products-standard-metrics.png)（离线缓存） | [详情](docs/screenshots/product-detail.png) |
 | 市场 | [market.png](docs/screenshots/market.png) | — |
 | 我的 | [profile.png](docs/screenshots/profile.png) | [账号与数据](docs/screenshots/account-data.png) · [会话](docs/screenshots/sessions.png) |
@@ -56,7 +57,7 @@
 - 设备基线：进入 / 切换家庭全量拉取 `GET /my/devices`；本地已存在的行保留 pending / 待解绑 / 待迁移归属，本地没有的远端设备按共享只读落地，服务端不再返回的共享占位本地清理。
 - 共享只读：非本人设备禁止改别名 / 分组 / 房间 / 家庭归属 / 标记，界面标注「共享 · 只读」，本地拒绝且不产生 push，不会凭空造出个人记录。
 - 家庭归属：在共享家庭内扫描保存会立即归入当前家庭；「移入家庭」可把设备迁移到其他家庭，目标家庭房间需重新分配。离线先落本机并进归属队列，403 / 404 等终态失败回滚本机归属并提示，不会静默消失。
-- 今日告警摘要取当天真实触发条数；下方快捷场景横向卡，点击执行并提示结果。
+- 今日告警摘要取当天真实触发条数；进入告警记录后，上次标记已读之后新增的告警显示圆点与「N 条未读」，可一键全部已读并持久化。下方快捷场景横向卡，点击执行并提示结果。
 - 空态真实：无房间、房间内无设备、搜索无结果分别给主行动。
 
 ### 智能
@@ -161,4 +162,4 @@ e2e 默认端口 8080，被占用回退 18080，也可 `E2E_PORT=18080`；后端
 | [docs/app-privacy.md](docs/app-privacy.md) | `PrivacyInfo.xcprivacy` 与代码位置逐项对照，含必需理由 API |
 | [codemagic/Resources/PrivacyInfo.xcprivacy](codemagic/Resources/PrivacyInfo.xcprivacy) | 实际打包进 App 的隐私清单 |
 
-当前版本 `v0.31.33`（build 74），未上传 App Store Connect、无审核记录。
+当前版本 `v0.31.38`（build 79），未上传 App Store Connect、无审核记录。
