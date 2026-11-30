@@ -43,6 +43,13 @@ final class MarketInsightsTests: XCTestCase {
         )
     }
 
+    func testExtendedMetricsMapToCapabilityCategories() {
+        XCTAssertEqual(MarketInsights.category(for: [.humidity, .pressure]), .environment)
+        XCTAssertEqual(MarketInsights.category(for: [.weight, .bodyFat, .bmi]), .health)
+        XCTAssertEqual(MarketInsights.category(for: [.temperature, .humidity]), .environment)
+        XCTAssertEqual(MarketInsights.category(for: [.weight, .temperature]), .health)
+    }
+
     func testLimitationsReflectParserConstraints() {
         let noServices = MarketInsights.limitations(metrics: [], services: [], firmwareVersion: "")
         XCTAssertEqual(noServices, [.noGATTService, .firmwareUnknown])

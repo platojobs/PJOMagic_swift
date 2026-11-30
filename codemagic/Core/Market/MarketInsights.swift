@@ -221,7 +221,12 @@ enum MarketInsights {
 
     static func category(for metrics: [ReadingCharacteristic]) -> DeviceCapabilityCategory {
         if metrics.contains(.heartRate) { return .health }
-        if metrics.contains(.temperature) { return .environment }
+        if metrics.contains(.weight) || metrics.contains(.bodyFat) || metrics.contains(.bmi) {
+            return .health
+        }
+        if metrics.contains(.temperature) || metrics.contains(.humidity) || metrics.contains(.pressure) {
+            return .environment
+        }
         if metrics.contains(.nordicUART) { return .multiDevice }
         return .other
     }

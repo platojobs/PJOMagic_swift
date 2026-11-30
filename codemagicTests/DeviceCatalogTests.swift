@@ -325,12 +325,12 @@ final class DeviceCatalogTests: XCTestCase {
         )
         let profile = MarketInsights.profile(from: product)
 
-        XCTAssertEqual(profile.metrics, [.heartRate], "只保留本地阅读器能解析的指标")
+        XCTAssertEqual(profile.metrics, [.heartRate, .weight], "本地能解析的目录指标都应保留")
         let weight = try XCTUnwrap(profile.declaredMetrics?.first { $0.key == "weight_kg" })
-        XCTAssertFalse(weight.isSupportedLocally)
+        XCTAssertTrue(weight.isSupportedLocally, "补齐标准 GATT 解析后体重不再标注不支持")
         XCTAssertTrue(
-            profile.metricsText.contains(L10n.f("catalog.metricUnsupported", "体重 · kg")),
-            "目录声明但本地解析不了的指标必须如实标注"
+            profile.metricsText.contains("体重 · kg"),
+            "能解析的指标直接展示名称与单位"
         )
         XCTAssertEqual(profile.limitationsText, "仅支持单次测量", "限制文案来自目录，不再本地编造")
     }
