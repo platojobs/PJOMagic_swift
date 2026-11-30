@@ -23,7 +23,10 @@ final class DeviceDetailViewModelTests: XCTestCase {
         testDatabase = nil
     }
 
-    private func makeViewModel(device: SavedDevice) throws -> DeviceDetailViewModel {
+    private func makeViewModel(
+        device: SavedDevice,
+        readingsService: ReadingsAPIServicing = UnavailableReadingsAPI()
+    ) throws -> DeviceDetailViewModel {
         try savedDeviceStore.upsert(device)
         return DeviceDetailViewModel(
             device: device,
@@ -31,7 +34,8 @@ final class DeviceDetailViewModelTests: XCTestCase {
             productService: productService,
             cacheStore: cacheStore,
             savedDeviceStore: savedDeviceStore,
-            readingsStore: readingsStore
+            readingsStore: readingsStore,
+            readingsService: readingsService
         )
     }
 
@@ -248,6 +252,157 @@ final class DeviceDetailViewModelTests: XCTestCase {
         XCTAssertEqual(cleared.syncState, .pending)
         XCTAssertNil(cleared.markStatusText)
         XCTAssertEqual(viewModel.markValueText, L10n.t("device.detail.notMarked"))
+    }
+
+    // MARK: - 最近记录云端回填
+
+    /// 重装 / 新设备本地无记录时，用服务端真实读数补齐「最近记录」；只展示，不写库、不产生待同步。
+    func testRecentRecordsBackfilledFromCloudWhenLocalEmpty() throws {
+        let device = makeSavedDevice(name: "温湿度计")
+        let service = StubDetailReadingsService()
+        let now = Date()
+        service.metricsResult = .success(ReadingMetrics(items: [
+            ReadingMetricInfo(metric: "temperature_celsius", unit: "℃", count: 2, lastAt: now)
+        ]))
+        service.readingsResult = .success(ReadingsPage(items: [
+            ReadingItem(id: "a", metric: "temperature_celsius", value: 23.4, unit: "℃", recordedAt: now),
+            ReadingItem(id: "b", metric: "temperature_celsius", value: 22.1, unit: "℃",
+                        recordedAt: now.addingTimeInterval(-60)),
+        ]))
+
+        let viewModel = try makeViewModel(device: device, readingsService: service)
+        viewModel.start()
+        XCTAssertEqual(service.readingsCalls, 0, "页面不可见时不请求云端")
+
+        viewModel.setVisible(true)
+
+        XCTAssertEqual(service.requestedMetricNames, ["temperature_celsius"])
+        XCTAssertEqual(viewModel.readings.recent.map(\.value), [23.4, 22.1], "云端最近记录按时间倒序回填")
+        XCTAssertEqual(viewModel.readings.recent.first?.metric, .temperatureCelsius)
+        XCTAssertEqual(viewModel.readings.recent.first?.syncState, .synced, "云端回填是已同步的展示数据")
+
+        let stored = try readingsStore.fetchRecent(deviceID: device.id, metric: .temperatureCelsius, limit: 20)
+        XCTAssertTrue(stored.isEmpty, "回填只展示，不写入本地库")
+        XCTAssertEqual(try readingsStore.pendingCount(deviceID: device.id), 0, "不得产生待同步数据")
+    }
+
+    /// 本地已有最近记录时不再请求云端，也不能被云端数据覆盖。
+    func testRecentRecordsKeepLocalWhenLocalHasHistory() throws {
+        let device = makeSavedDevice()
+        let now = Date()
+        try readingsStore.insert(
+            DeviceReading(
+                deviceID: device.id,
+                metric: .temperatureCelsius,
+                value: 21,
+                unit: "℃",
+                recordedAt: now.addingTimeInterval(-120)
+            )
+        )
+        let service = StubDetailReadingsService()
+        service.metricsResult = .success(ReadingMetrics(items: [
+            ReadingMetricInfo(metric: "temperature_celsius", unit: "℃", count: 1, lastAt: now)
+        ]))
+        service.readingsResult = .success(ReadingsPage(items: [
+            ReadingItem(id: "cloud", metric: "temperature_celsius", value: 99, unit: "℃", recordedAt: now)
+        ]))
+
+        let viewModel = try makeViewModel(device: device, readingsService: service)
+        viewModel.start()
+        viewModel.setVisible(true)
+
+        XCTAssertEqual(service.readingsCalls, 0, "本地有记录时不得请求云端回填")
+        XCTAssertEqual(viewModel.readings.recent.map(\.value), [21])
+    }
+
+    /// 云端回填失败时保持本地空态，不写库、不污染同步状态。
+    func testRecentRecordsCloudFailureKeepsLocalEmptyState() throws {
+        let device = makeSavedDevice()
+        let service = StubDetailReadingsService()
+        service.metricsResult = .success(ReadingMetrics(items: [
+            ReadingMetricInfo(metric: "temperature_celsius", unit: "℃", count: 1, lastAt: Date())
+        ]))
+        service.readingsResult = .failure(.network("断网"))
+
+        let viewModel = try makeViewModel(device: device, readingsService: service)
+        viewModel.start()
+        viewModel.setVisible(true)
+
+        XCTAssertEqual(service.readingsCalls, 1)
+        XCTAssertTrue(viewModel.readings.recent.isEmpty, "失败时保留本地空态")
+        XCTAssertTrue(
+            (try readingsStore.fetchRecent(deviceID: device.id, metric: .temperatureCelsius, limit: 20)).isEmpty
+        )
+        XCTAssertEqual(try readingsStore.pendingCount(deviceID: device.id), 0)
+    }
+}
+
+private final class StubDetailReadingsService: ReadingsAPIServicing {
+    var metricsResult: Result<ReadingMetrics, AppError> = .success(ReadingMetrics())
+    var readingsResult: Result<ReadingsPage, AppError> = .success(ReadingsPage())
+    var seriesResult: Result<ReadingsSeries, AppError> = .failure(.network("stub"))
+    var summaryResult: Result<ReadingSummary, AppError> = .failure(.network("stub"))
+    private(set) var readingsCalls = 0
+    private(set) var requestedMetricNames: [String] = []
+
+    func fetchReadings(
+        platform: String,
+        externalID: String,
+        metric: ReadingMetric,
+        from: Date?,
+        to: Date?,
+        limit: Int,
+        cursor: String?,
+        completion: @escaping (Result<ReadingsPage, AppError>) -> Void
+    ) {
+        readingsCalls += 1
+        requestedMetricNames.append(metric.rawValue)
+        completion(readingsResult)
+    }
+
+    func fetchReadings(
+        platform: String,
+        externalID: String,
+        metricName: String,
+        from: Date?,
+        to: Date?,
+        limit: Int,
+        cursor: String?,
+        completion: @escaping (Result<ReadingsPage, AppError>) -> Void
+    ) {
+        readingsCalls += 1
+        requestedMetricNames.append(metricName)
+        completion(readingsResult)
+    }
+
+    func fetchSummary(
+        platform: String,
+        externalID: String,
+        metric: ReadingMetric,
+        hours: Int,
+        completion: @escaping (Result<ReadingSummary, AppError>) -> Void
+    ) {
+        completion(summaryResult)
+    }
+
+    func fetchSeries(
+        platform: String,
+        externalID: String,
+        metric: ReadingMetric,
+        from: Date,
+        to: Date,
+        bucket: ReadingsBucket,
+        completion: @escaping (Result<ReadingsSeries, AppError>) -> Void
+    ) {
+        completion(seriesResult)
+    }
+
+    func fetchMetrics(
+        platform: String,
+        externalID: String,
+        completion: @escaping (Result<ReadingMetrics, AppError>) -> Void
+    ) {
+        completion(metricsResult)
     }
 }
 

@@ -110,6 +110,12 @@ final class DeviceDetailViewModel {
     private var remoteRefreshWorkItem: DispatchWorkItem?
     /// 详情页是否可见；不可见时不发任何远端读数请求。
     private var isVisibleForReadings = false
+    /// 云端最近记录回填：本地没有记录时才请求一次，仅展示、不落库。
+    private var recentCloudMetric: ReadingMetric?
+    private var hasRequestedCloudRecent = false
+    /// 每次换指标 / 离开页面递增，用于丢弃过期的云端最近记录回调。
+    private var recentCloudGeneration = 0
+    private static let maxCloudRecent = 20
     private var hasStarted = false
     private var isObservingReadings = false
     /// 实况 GATT 的唯一状态源；断开、换设备、读取失败等规则都在领域层。
@@ -204,6 +210,7 @@ final class DeviceDetailViewModel {
         remoteRefreshWorkItem?.cancel()
         remoteRefreshWorkItem = nil
         isVisibleForReadings = false
+        invalidateRecentCloudRequest()
         stopSignalPolling(resetToLastScan: true)
         bluetooth.connectionHandler = nil
         bluetooth.gattTopologyHandler = nil
@@ -415,6 +422,7 @@ final class DeviceDetailViewModel {
         guard visible else {
             remoteRefreshWorkItem?.cancel()
             remoteRefreshWorkItem = nil
+            invalidateRecentCloudRequest()
             // 页面退出 / 进后台时停表，避免定时器空转耗电；读数回退到最近扫描值。
             stopSignalPolling(resetToLastScan: true)
             return
@@ -456,6 +464,7 @@ final class DeviceDetailViewModel {
         refreshSeriesFromCloud(interval: interval)
         refreshSummaryFromCloud(anchor: anchor)
         refreshMetricsFromCloud()
+        refreshRecentFromCloudIfNeeded()
     }
 
     private func applyLocalMetricInfos() {
@@ -483,6 +492,8 @@ final class DeviceDetailViewModel {
         let recent = (try? readingsStore.fetchRecent(deviceID: device.id, metric: metric, limit: 60)) ?? []
         readings.points = recent.reversed()
         readings.recent = Array(recent.prefix(20))
+        // 重装 / 新设备本地没有历史时，用服务端真实读数补齐「最近记录」。
+        refreshRecentFromCloudIfNeeded()
 
         let since = Date().addingTimeInterval(-24 * 60 * 60)
         let window = (try? readingsStore.fetch(deviceID: device.id, metric: metric, from: since)) ?? []
@@ -490,6 +501,64 @@ final class DeviceDetailViewModel {
         if readings.unit.isEmpty {
             readings.unit = readings.summary?.unit ?? metric.defaultUnit
         }
+    }
+
+    /// 本地没有最近记录时，从服务端拉取该指标的真实读数补进列表；
+    /// 只做展示，不落库、不置待同步；失败静默保留本地空态。
+    private func refreshRecentFromCloudIfNeeded() {
+        guard isVisibleForReadings, !readings.isPendingLocalData else { return }
+        guard let metric = readings.selectedMetric, readings.recent.isEmpty else { return }
+        if recentCloudMetric != metric {
+            recentCloudMetric = metric
+            hasRequestedCloudRecent = false
+        }
+        guard !hasRequestedCloudRecent else { return }
+
+        hasRequestedCloudRecent = true
+        recentCloudGeneration += 1
+        let generation = recentCloudGeneration
+        let deviceID = device.id
+        readingsService.fetchReadings(
+            platform: device.platform,
+            externalID: device.externalID,
+            metricName: metric.rawValue,
+            from: nil,
+            to: nil,
+            limit: Self.maxCloudRecent,
+            cursor: nil
+        ) { [weak self] result in
+            guard let self,
+                  self.recentCloudGeneration == generation,
+                  self.readings.selectedMetric == metric,
+                  self.readings.recent.isEmpty,
+                  !self.readings.isPendingLocalData,
+                  case .success(let page) = result
+            else { return }
+
+            let fallbackUnit = self.currentMetricInfo(metric)?.unit ?? metric.defaultUnit
+            let items = page.items
+                .filter { $0.recordedAt.timeIntervalSince1970 > 0 }
+                .sorted { $0.recordedAt > $1.recordedAt }
+                .prefix(Self.maxCloudRecent)
+                .map { item in
+                    DeviceReading(
+                        deviceID: deviceID,
+                        metric: ReadingMetric.normalized(item.metric.isEmpty ? metric.rawValue : item.metric),
+                        value: item.value,
+                        unit: item.unit.isEmpty ? fallbackUnit : item.unit,
+                        recordedAt: item.recordedAt,
+                        syncState: .synced
+                    )
+                }
+            self.readings.recent = Array(items)
+        }
+    }
+
+    /// 丢弃在途的云端最近记录回调，并允许下次可见时重新请求。
+    private func invalidateRecentCloudRequest() {
+        recentCloudGeneration += 1
+        hasRequestedCloudRecent = false
+        recentCloudMetric = nil
     }
 
     /// 用与后端一致的 UTC 分桶规则聚合本地数据；时间轴保持所选区间，缺失天数留白。
