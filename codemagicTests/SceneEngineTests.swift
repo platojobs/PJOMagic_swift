@@ -238,6 +238,71 @@ final class SceneEngineTests: XCTestCase {
         XCTAssertTrue(try sceneStore.fetch(id: scene.id)?.deviceMissing == false, "设备恢复后清除标记")
     }
 
+    // MARK: - markDevice
+
+    /// 「标记设备」动作必须真正写入标记时间并置待同步，而不是只写一条日志。
+    func testMarkDeviceActionWritesMarkAndPendingSync() throws {
+        let device = makeDevice(name: "门磁")
+        try deviceStore.upsert(device)
+        try sceneStore.insert(
+            makeScene(
+                name: "越界标记",
+                cooldownSeconds: 0,
+                trigger: .rssiBelow(device: reference(for: device), rssiThreshold: -70),
+                actions: [.markDevice(mark: "已检查")]
+            ),
+            now: Date(timeIntervalSince1970: 1_000)
+        )
+        let engine = makeEngine()
+        let firedAt = Date(timeIntervalSince1970: 1_100)
+
+        let outcomes = engine.evaluateScans(observedRSSI: [device.peripheralID: -80], at: firedAt)
+        XCTAssertEqual(outcomes.count, 1)
+        XCTAssertTrue(outcomes[0].messages.contains { $0.contains("已检查") })
+
+        let stored = try XCTUnwrap(deviceStore.fetch(id: device.id))
+        XCTAssertEqual(stored.markedAt, firedAt, "标记时间必须落库")
+        XCTAssertEqual(stored.markedAtPatch, .set(firedAt), "标记必须进入待上传三态")
+        XCTAssertEqual(stored.syncState, .pending)
+        XCTAssertEqual(stored.updatedAt, firedAt)
+
+        let logs = try logStore.fetchRecent(limit: 10)
+        XCTAssertEqual(logs.first?.level, .info)
+        XCTAssertTrue(logs.first?.message.contains("已检查") == true)
+    }
+
+    /// 共享设备只读：场景标记不能本地写入，也不产生待上传脏位。
+    func testMarkDeviceActionSkipsSharedDevice() throws {
+        var device = makeDevice(name: "共享门磁")
+        device.isOwned = false
+        try deviceStore.upsert(device)
+        try sceneStore.insert(
+            makeScene(
+                name: "共享越界标记",
+                cooldownSeconds: 0,
+                trigger: .rssiBelow(device: reference(for: device), rssiThreshold: -70),
+                actions: [.markDevice(mark: "已检查")]
+            ),
+            now: Date(timeIntervalSince1970: 1_000)
+        )
+        let engine = makeEngine()
+
+        let outcomes = engine.evaluateScans(
+            observedRSSI: [device.peripheralID: -80],
+            at: Date(timeIntervalSince1970: 1_100)
+        )
+        XCTAssertEqual(outcomes.count, 1)
+        XCTAssertTrue(outcomes[0].messages.contains { $0.contains("只读") })
+
+        let stored = try XCTUnwrap(deviceStore.fetch(id: device.id))
+        XCTAssertNil(stored.markedAt, "共享设备不得被本地标记")
+        XCTAssertEqual(stored.markedAtPatch, .absent, "不得产生待上传的标记三态")
+
+        let logs = try logStore.fetchRecent(limit: 10)
+        XCTAssertEqual(logs.first?.level, .warning)
+        XCTAssertTrue(logs.first?.message.contains("只读") == true)
+    }
+
     func testDisabledSceneDoesNotRun() throws {
         let device = makeDevice(name: "床头灯", lastSeenAt: Date(timeIntervalSince1970: 2_000))
         try deviceStore.upsert(device)
@@ -265,10 +330,15 @@ final class SceneEngineTests: XCTestCase {
         )
     }
 
-    private func makeDevice(name: String, lastSeenAt: Date? = nil) -> SavedDevice {
+    private func makeDevice(
+        name: String,
+        lastSeenAt: Date? = nil,
+        isOwned: Bool = true
+    ) -> SavedDevice {
         SavedDevice(
             peripheralID: UUID(),
             advertisedName: name,
+            isOwned: isOwned,
             deviceType: "panel",
             lastSeenAt: lastSeenAt
         )

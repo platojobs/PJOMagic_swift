@@ -63,7 +63,7 @@ final class SceneEngine {
                 guard elapsed >= Double(seconds) else { continue }
                 guard !offlineFired.contains(scene.id) else { continue }
                 offlineFired.insert(scene.id)
-                if let outcome = fire(scene, context: context(device: device), at: date) {
+                if let outcome = fire(scene, context: context(device: device), device: device, at: date) {
                     outcomes.append(outcome)
                 }
 
@@ -78,7 +78,7 @@ final class SceneEngine {
                 rssiFired.insert(scene.id)
                 var context = context(device: device)
                 context.value = Double(rssi)
-                if let outcome = fire(scene, context: context, at: date) {
+                if let outcome = fire(scene, context: context, device: device, at: date) {
                     outcomes.append(outcome)
                 }
 
@@ -133,7 +133,7 @@ final class SceneEngine {
                     context.metricName = MetricCatalog.displayName(for: metric)
                     context.value = reading.value
                     context.unit = reading.unit
-                    if let outcome = fire(scene, context: context, at: reference) {
+                    if let outcome = fire(scene, context: context, device: device, at: reference) {
                         outcomes.append(outcome)
                     }
                 }
@@ -200,7 +200,12 @@ final class SceneEngine {
     }
 
     /// 执行动作；返回 nil 表示被禁用或处于冷却窗口。
-    private func fire(_ scene: Scene, context: SceneTriggerContext, at date: Date) -> SceneRunOutcome? {
+    private func fire(
+        _ scene: Scene,
+        context: SceneTriggerContext,
+        device: SavedDevice,
+        at date: Date
+    ) -> SceneRunOutcome? {
         guard scene.enabled, scene.deletedAt == nil else { return nil }
         if let last = scene.lastRunAt, scene.cooldownSeconds > 0,
            date.timeIntervalSince(last) < Double(scene.cooldownSeconds) {
@@ -239,16 +244,33 @@ final class SceneEngine {
 
             case .markDevice(let mark):
                 let deviceName = context.deviceName ?? "—"
-                let message = L10n.f("scene.run.markApplied", deviceName, mark)
-                try? logStore.append(
-                    ScanLogEntry(
-                        occurredAt: date,
-                        category: .rule,
-                        level: .info,
-                        message: message
+                if device.isOwned {
+                    // 真正写入标记时间并置待同步，由下一次 push 走字段级 LWW；
+                    // 不再只写一条「已标记」日志却让设备保持未标记。
+                    try? deviceStore.updateMark(id: device.id, markedAt: date, at: date)
+                    let message = L10n.f("scene.run.markApplied", deviceName, mark)
+                    try? logStore.append(
+                        ScanLogEntry(
+                            occurredAt: date,
+                            category: .rule,
+                            level: .info,
+                            message: message
+                        )
                     )
-                )
-                messages.append(message)
+                    messages.append(message)
+                } else {
+                    // 共享设备只读：不产生本地写入，也不让服务端误以为本人标记成功。
+                    let message = L10n.f("scene.run.markSkippedShared", deviceName)
+                    try? logStore.append(
+                        ScanLogEntry(
+                            occurredAt: date,
+                            category: .rule,
+                            level: .warning,
+                            message: message
+                        )
+                    )
+                    messages.append(message)
+                }
             }
         }
         try? store.markRun(id: scene.id, at: date)

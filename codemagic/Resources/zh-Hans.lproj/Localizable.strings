@@ -1192,6 +1192,7 @@
 "scene.cell.enabledState" = "已%@";
 "scene.run.skippedMissing" = "场景「%@」引用的设备已移除，已跳过执行";
 "scene.run.markApplied" = "已为「%@」标记：%@";
+"scene.run.markSkippedShared" = "「%@」为共享设备，只读，未执行标记";
 "scene.sync.applyFailed" = "应用服务端场景失败：%@";
 "scene.sync.fetchFailed" = "读取待同步场景失败：%@";
 "scene.sync.markFailed" = "写回场景同步状态失败：%@";

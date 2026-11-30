@@ -1192,6 +1192,7 @@
 "scene.cell.enabledState" = "%@";
 "scene.run.skippedMissing" = "Scene \"%@\" was skipped because its device was removed";
 "scene.run.markApplied" = "Marked \"%@\" as %@";
+"scene.run.markSkippedShared" = "\"%@\" is a shared device and is read-only; mark skipped";
 "scene.sync.applyFailed" = "Failed to apply server scene: %@";
 "scene.sync.fetchFailed" = "Failed to read pending scenes: %@";
 "scene.sync.markFailed" = "Failed to persist scene sync state: %@";
