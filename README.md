@@ -13,11 +13,11 @@
 
 | 项 | 结果 |
 | --- | --- |
-| 版本 | **v0.31.28**（`MARKETING_VERSION 0.31.28`，`CURRENT_PROJECT_VERSION 69`；本地已实现，尚未提交 / 打 tag） |
-| 本版主题 | 对齐 Android v0.32.26 标准 GATT 指标：湿度 `0x2A6F`、气压 `0x2A6D`、体重 `0x2A9D`、体脂 `0x2A9B`、BMI `0x2A9C` 走真实订阅 / 主动读取链路落库同步；目录不再把体重等标为「当前版本不支持」，市场能力分类同步补齐；黄金字节与越界 / 截断用例锁定 |
+| 版本 | **v0.31.29**（`MARKETING_VERSION 0.31.29`，`CURRENT_PROJECT_VERSION 70`；本地已实现，未推送 / 打 tag） |
+| 本版主题 | 对齐 Android v0.32.27 实况 GATT：设备详情新增「实况 GATT」区块，展示真实服务发现得到的服务 / 特征 / 属性；可读特征支持手动读取并显示原始十六进制与状态码；未连接、空服务、断开清空与换设备丢弃均有明确语义，读取失败不冒充成功值 |
 | 五模块 | 首页 / 智能 / 产品 / 市场 / 我的；设备管理并入首页，规则与场景集中在「智能」 |
-| 核心能力 | BLE 扫描 / 连接 / 多特征读数采集、服务端类型目录、1h–30d 图表、家庭与房间、跨家庭设备迁移、解散家庭、设备基线同步、前台 15 分钟周期同步、本机规则 / 场景备份与合并恢复、ownerUserId 归属与共享只读、真实解绑与同步、推送注册、标准 GATT 指标（湿度 / 气压 / 体重 / 体脂 / BMI）、中英双语与动态字体 |
-| 单元测试 | **593 个用例，0 失败**（Xcode 27.2 / iPhone 18 Pro 模拟器，`** TEST SUCCEEDED **`；新增湿度 / 气压 / 体重（公制与英制）/ 体脂 / BMI 黄金字节、越界与截断丢弃、特征 UUID 识别与能力分类用例） |
+| 核心能力 | BLE 扫描 / 连接 / 多特征读数采集、实况 GATT 服务发现与可读特征读取、服务端类型目录、1h–30d 图表、家庭与房间、跨家庭设备迁移、解散家庭、设备基线同步、前台 15 分钟周期同步、本机规则 / 场景备份与合并恢复、ownerUserId 归属与共享只读、真实解绑与同步、推送注册、标准 GATT 指标（湿度 / 气压 / 体重 / 体脂 / BMI）、中英双语与动态字体 |
+| 单元测试 | **614 个用例，0 失败**（Xcode 27.2 / iPhone 18 Pro 模拟器，`** TEST SUCCEEDED **`；新增标准 UUID 命名、属性位、断开清空、换设备丢弃、读取成功 / 失败 / 未连接 / 迟到回调用例） |
 | e2e | **493 通过 / 0 跳过 / 0 失败**（沿用 v0.31.27 结果；本版只改本机 BLE 解析与目录展示，未触网，本地无 PJGoIoT / Postgres 故未重跑；上一轮为本地与 CI `PJGoIoT` v0.30.0，fixture；覆盖旧成员定向归属快照、新家庭归属、`updatedAt` / `serverSeq` 推进与 seq 严格单调，即前台周期拉取所走的同一条增量入口） |
 | 模拟器构建 | `** BUILD SUCCEEDED **` |
 | CI | 本版尚未推送，运行链接待推送后回填 |
@@ -32,7 +32,7 @@
 
 | 页面 | iPhone | 大字号 / 特殊态 |
 | --- | --- | --- |
-| 首页 | [home.png](docs/screenshots/home.png) · [底部](docs/screenshots/home-bottom.png) · [200%](docs/screenshots/home-200.png) | [AX](docs/screenshots/home-ax.png) · [AX 底部](docs/screenshots/home-ax-bottom.png) · [待解绑](docs/screenshots/device-unbind-pending.png) · [移入家庭](docs/screenshots/move-household.png) · [共享只读](docs/screenshots/shared-readonly.png) |
+| 首页 | [home.png](docs/screenshots/home.png) · [底部](docs/screenshots/home-bottom.png) · [200%](docs/screenshots/home-200.png) | [AX](docs/screenshots/home-ax.png) · [AX 底部](docs/screenshots/home-ax-bottom.png) · [详情 · 实况 GATT](docs/screenshots/device-detail-gatt.png) · [待解绑](docs/screenshots/device-unbind-pending.png) · [移入家庭](docs/screenshots/move-household.png) · [共享只读](docs/screenshots/shared-readonly.png) |
 | 产品 | [products.png](docs/screenshots/products.png) · [标准 GATT 指标](docs/screenshots/products-standard-metrics.png)（离线缓存） | [详情](docs/screenshots/product-detail.png) |
 | 市场 | [market.png](docs/screenshots/market.png) | — |
 | 我的 | [profile.png](docs/screenshots/profile.png) | [账号与数据](docs/screenshots/account-data.png) · [会话](docs/screenshots/sessions.png) |
@@ -159,4 +159,4 @@ e2e 默认端口 8080，被占用回退 18080，也可 `E2E_PORT=18080`；后端
 | [docs/app-privacy.md](docs/app-privacy.md) | `PrivacyInfo.xcprivacy` 与代码位置逐项对照，含必需理由 API |
 | [codemagic/Resources/PrivacyInfo.xcprivacy](codemagic/Resources/PrivacyInfo.xcprivacy) | 实际打包进 App 的隐私清单 |
 
-当前版本 `v0.31.28`（build 69），未上传 App Store Connect、无审核记录。
+当前版本 `v0.31.29`（build 70），未上传 App Store Connect、无审核记录。
