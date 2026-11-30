@@ -6,7 +6,7 @@
 
 | 序号 | 名称 | iOS | Android |
 | --- | --- | --- | --- |
-| 1 | 首页 | `Modules/Home`（设备卡片 + 快捷场景 + 告警摘要） | `ui/home/HomeFragment` |
+| 1 | 首页 | `Modules/Home`（设备卡片 + 快捷场景 + 告警摘要 + 今日读数） | `ui/home/HomeFragment` |
 | 2 | 智能 | `Modules/Smart`（自动化 + 场景） | 尚未跟进 |
 | 3 | 产品 | `Modules/Products` | `ui/products/ProductsFragment` |
 | 4 | 市场 | `Modules/Market` | `ui/market/MarketFragment` |
@@ -17,6 +17,7 @@
 ## 2. 每模块数据来源
 
 - **首页**：CoreBluetooth / BLE 扫描 + `saved_devices` / `recent_devices` / `readings` / `scenarios`。
+- **首页今日读数**：`GET /my/readings/daily`；有当前家庭用 `scope=household` 且必须带 `householdId`，否则 `scope=account` 且禁止带 `householdId`。`date` 按 `tz` 的本地自然日（`yyyy-MM-dd`，缺省 `TimeZone.current`）；成功后 60s / 失败 20s 内同上下文不重复请求。空 `items` 或查询失败隐藏区块，不展示假 0；失败保留同上下文上次成功数据，换家庭 / 跨天 / 换时区先清空旧汇总并丢弃迟到回调。
 - **智能**：本地 `rules` / `scan_logs` + 服务端场景。
 - **产品 / 市场**：`GET /catalog/device-types`（类型 / GATT / 指标 / 限制 / 兼容性）+ `GET /device-types/{type}/catalog`（固件 / 配件）；本地 SQLite 仅缓存与断网兜底。
 - **我的**：系统权限状态 + 扫描日志 + 同步状态。
@@ -35,6 +36,7 @@ Base URL 由构建配置注入，不写死在源码：iOS 为 `Info.plist` 的 `
 | 设备详情（iOS） | `GET /my/devices/ios/{externalId}`；Android 用 `GET /my/devices/{mac}` |
 | 增量拉取 / 批量推送 | `GET /sync/changes?cursor=&limit=`、`POST /sync/push`（`Idempotency-Key`） |
 | 读数 | `GET /my/devices/{platform}/{externalId}/readings`、`.../readings/summary`、`.../readings/series`、`.../readings/metrics` |
+| 每日读数汇总 | `GET /my/readings/daily?scope=&date=&tz=`（`household` 另带 `householdId`） |
 | 家庭 / 成员 / 房间 | `/households`、`/households/{id}/members`、`/households/{id}/rooms`、`PUT /households/{id}/rooms/order` |
 | 设备归属 | `PATCH /my/devices/{platform}/{externalId}`（`alias` / `roomId` / `householdId` 三态） |
 | 设备解绑 | `DELETE /my/devices/{platform}/{externalId}`（204 与 404 均视为已不存在） |
